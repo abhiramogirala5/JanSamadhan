@@ -38,8 +38,14 @@ const CITIES = {
 };
 
 async function seedCity(stateName, districtData) {
-  const { data: stateRow } = await supabase.from('states').select('id').eq('name', stateName).single();
-  if (!stateRow) { console.log(`State not found: ${stateName}`); return; }
+  const { data: stateRow, error } = await supabase.from('states').select('id').eq('name', stateName).single();
+  if (error || !stateRow) { 
+    console.log(`State not found: ${stateName}`, error?.message || '');
+    // Try fetching all states to debug
+    const { data: allStates } = await supabase.from('states').select('id, name');
+    console.log('Available states:', allStates?.map(s => s.name));
+    return; 
+  }
 
   for (const [districtName, data] of Object.entries(districtData)) {
     // Check/insert district
