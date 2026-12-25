@@ -6,6 +6,7 @@ const hybridEngine = require('./hybridDecisionEngine');
 const geminiValidation = require('./geminiValidationService');
 const imageProcessing = require('./imageProcessingService');
 const huggingface = require('./huggingfaceService');
+const clipImageService = require('./clipImageService'); // CLIP image intelligence (ashraya)
 
 /**
  * Enhanced Classification Orchestrator
@@ -104,12 +105,48 @@ class EnhancedClassificationOrchestrator {
       let imageValidation = null;
       let primaryImageBase64 = null;
       let localImageAnalysis = null;
+      let clipRelevance = null; // CLIP zero-shot result (ashraya)
       
       if (this.enableImageLayer && input.images && input.images.length > 0) {
         // Get first image for unified Gemini validation
         const firstImage = input.images[0];
         primaryImageBase64 = firstImage.buffer || firstImage;
         
+        // ── CLIP zero-shot image-text relevance (ashraya branch) ──────────
+        try {
+          if (clipImageService.isAvailable && Buffer.isBuffer(primaryImageBase64)) {
+            clipRelevance = await clipImageService.imageTextRelevance(primaryImageBase64);
+            if (clipRelevance) {
+              console.log(
+                `[CLIP-Orchestrator] Top category: ${clipRelevance.topCategory}` +
+                ` (${(clipRelevance.topScore * 100).toFixed(1)}%)` +
+                ` | Hybrid selected: ${hybrid.finalCategory}`
+              );
+              logEntry.clipRelevance = {
+                topCategory: clipRelevance.topCategory,
+                topScore: clipRelevance.topScore,
+              };
+
+              // If CLIP strongly disagrees with the hybrid category, flag it
+              const clipCatScore = clipRelevance.scores[hybrid.finalCategory] || 0;
+              if (
+                clipRelevance.topScore > 0.60 &&
+                clipRelevance.topCategory !== hybrid.finalCategory &&
+                clipCatScore < 0.35
+              ) {
+                console.log(
+                  `[CLIP-Orchestrator] ⚠️  CLIP suggests "${clipRelevance.topCategory}"` +
+                  ` over "${hybrid.finalCategory}" — flagging for review`
+                );
+                hybrid.requiresManualReview = true;
+                logEntry.clipCategoryMismatch = true;
+              }
+            }
+          }
+        } catch (clipErr) {
+          console.warn('[CLIP-Orchestrator] CLIP relevance failed (non-fatal):', clipErr.message);
+        }
+
         // Run local image analysis for first image
         const firstImageAnalysis = await imageProcessing.processImage(
           primaryImageBase64,
@@ -277,7 +314,8 @@ class EnhancedClassificationOrchestrator {
           semantic: !!textEmbedding,
           ml: !!mlBased,
           gemini: !!geminiResult,
-          image: !!imageValidation
+          image: !!imageValidation,
+          clip: !!clipRelevance, // CLIP (ashraya branch)
         },
         
         // Detailed insights (optional)

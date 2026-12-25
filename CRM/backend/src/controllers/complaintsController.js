@@ -7,6 +7,9 @@ const geminiValidation = require('../services/geminiValidationService');
 const { addCitizenPoints, addOfficerPoints, POINTS } = require('../services/gamificationService');
 const notificationService = require('../services/notificationService');
 const { notifyStatusChange } = require('../services/whatsappService');
+// ── CLIP Image Intelligence (ashraya branch) ──────────────────────────────────
+const clipImageService = require('../services/clipImageService');
+const duplicateDetectionService = require('../services/duplicateDetectionService');
 
 const CITIZEN_DELETE_REASON_PREFIX = 'CITIZEN_DELETED:';
 const CITIZEN_DELETE_REASONS = [
@@ -309,6 +312,21 @@ exports.analyzeImage = async (req, res) => {
       description || ''
     );
 
+    // ── CLIP zero-shot relevance (runs in parallel, non-blocking on failure) ─
+    let clipRelevance = null;
+    try {
+      if (clipImageService.isAvailable) {
+        clipRelevance = await clipImageService.imageTextRelevance(
+          Buffer.isBuffer(imageBuffer) ? imageBuffer : Buffer.from(imageBuffer)
+        );
+        if (clipRelevance) {
+          console.log(`[CLIP] Zero-shot relevance — top: ${clipRelevance.topCategory} (${(clipRelevance.topScore * 100).toFixed(1)}%)`);
+        }
+      }
+    } catch (clipErr) {
+      console.warn('[CLIP] imageTextRelevance failed (non-fatal):', clipErr.message);
+    }
+
     // Get category info (department, priority, confidence)
     const catInfo = imageProcessingService.getCategoryInfo(category);
 
@@ -378,6 +396,17 @@ exports.analyzeImage = async (req, res) => {
 
       // Include mismatch details if mismatch detected
       mismatch_details: mismatchDetails,
+
+      // CLIP zero-shot image-text relevance (ashraya branch)
+      clip_analysis: clipRelevance ? {
+        top_category: clipRelevance.topCategory,
+        top_score: parseFloat((clipRelevance.topScore * 100).toFixed(2)),
+        all_scores: Object.fromEntries(
+          Object.entries(clipRelevance.scores).map(([k, v]) => [k, parseFloat((v * 100).toFixed(2))])
+        ),
+        category_match: clipRelevance.topCategory === category,
+        source: 'clip-vit-b32',
+      } : null,
 
       status: consolidated.status
     };
@@ -805,8 +834,27 @@ exports.fileComplaint = async (req, res) => {
       new_value: 'pending', notes: timelineNotes
     });
 
-    // Duplicate check (non-blocking)
-    _checkDuplicates(complaint).catch(console.error);
+    // ── CLIP embedding + duplicate detection (non-blocking) ──────────────────
+    // Run asynchronously so it never delays the HTTP response.
+    (async () => {
+      try {
+        // 1. Generate CLIP embedding for the first image (if any)
+        let clipEmbedding = null;
+        if (imageBuffers.length > 0 && clipImageService.isAvailable) {
+          clipEmbedding = await clipImageService.embedAndStore(imageBuffers[0], complaint.id);
+          if (clipEmbedding) {
+            console.log(`[CLIP] ✅ Embedding stored for complaint ${complaint.ticket_number}`);
+          }
+        }
+
+        // 2. Run feature-fusion duplicate detection
+        await duplicateDetectionService.checkAndPersist(complaint, clipEmbedding);
+      } catch (clipErr) {
+        // Fall back to legacy duplicate check on any CLIP error
+        console.warn('[CLIP] Embedding/duplicate pipeline failed, running legacy check:', clipErr.message);
+        _checkDuplicates(complaint).catch(console.error);
+      }
+    })();
 
     // Points
     await addCitizenPoints(req.user.id, POINTS.COMPLAINT_FILED);
