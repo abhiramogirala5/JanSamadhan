@@ -1,7 +1,6 @@
 'use strict';
 const nlp = require('./nlpService');
-const semanticEmbedding = require('./semanticEmbeddingService');
-const mlClassifier = require('./mlClassifierService');
+const textIntelligence = require('./textIntelligenceService');
 const hybridEngine = require('./hybridDecisionEngine');
 const geminiValidation = require('./geminiValidationService');
 const imageProcessing = require('./imageProcessingService');
@@ -15,13 +14,10 @@ const clipImageService = require('./clipImageService'); // CLIP image intelligen
  */
 class EnhancedClassificationOrchestrator {
   constructor() {
-    this.enableSemanticLayer = false; // Semantic layer disabled - HuggingFace API returning 410
-    this.enableMLLayer = false; // ML layer disabled - service incomplete
     this.enableHuggingFaceLayer = huggingface.isAvailable; // HuggingFace enabled if API key available
     this.enableGeminiLayer = process.env.ENABLE_GEMINI_LAYER !== 'false';
     this.enableImageLayer = process.env.ENABLE_IMAGE_LAYER !== 'false';
     
-    this.categoryEmbeddings = this._initializeCategoryEmbeddings();
     this.classificationLog = [];
     
     if (this.enableHuggingFaceLayer) {
@@ -47,7 +43,8 @@ class EnhancedClassificationOrchestrator {
       // ─────────────────────────────────────────────────────────────
       // STEP 2: HUGGINGFACE CLASSIFICATION LAYER (PARALLEL)
       // ─────────────────────────────────────────────────────────────
-      let textEmbedding = null; // Initialize for later reference
+      const modelText = [...new Set([input.title, input.description, input.audio_transcript]
+        .filter(Boolean))].join(' ').trim();
       let huggingfaceResult = null;
       if (this.enableHuggingFaceLayer) {
         const complaintText = [input.title, input.description, input.audio_transcript]
@@ -66,8 +63,7 @@ class EnhancedClassificationOrchestrator {
       // ─────────────────────────────────────────────────────────────
       // STEP 3: ML CLASSIFICATION LAYER
       // ─────────────────────────────────────────────────────────────
-      let mlBased = null;
-      // ML layer skipped - requires embedding from semantic layer
+      const mlBased = await textIntelligence.predict(modelText);
 
       // ─────────────────────────────────────────────────────────────
       // STEP 4: HYBRID DECISION ENGINE
@@ -90,7 +86,7 @@ class EnhancedClassificationOrchestrator {
       
       const severityCalibration = hybridEngine.calibrateSeverity(
         { text: input.description },
-        ruleBased.priority,
+        textIntelligence.choosePriority(ruleBased.priority, mlBased),
         sentimentForCalibration
       );
       
@@ -279,6 +275,13 @@ class EnhancedClassificationOrchestrator {
       // ─────────────────────────────────────────────────────────────
       // FINAL OUTPUT
       // ─────────────────────────────────────────────────────────────
+      if (mlBased) {
+        if (ruleBased.priority === 'critical') severityCalibration.calibratedPriority = 'critical';
+        hybrid.requiresManualReview ||= textIntelligence.needsReview(ruleBased, mlBased);
+      }
+      const routing = mlBased
+        ? nlp.routing(hybrid.finalCategory, severityCalibration.calibratedPriority, modelText)
+        : ruleBased;
       const finalResult = {
         // Core classification
         final_category: hybrid.finalCategory,
@@ -286,10 +289,11 @@ class EnhancedClassificationOrchestrator {
         priority: severityCalibration.calibratedPriority,
         sentiment: ruleBased.sentiment,
         keywords: ruleBased.keywords,
-        sub_category: ruleBased.subCategory,
-        sla_hours: ruleBased.slaHours,
-        department: ruleBased.deptName,
-        department_code: ruleBased.deptCode,
+        sub_category: routing.subCategory,
+        sla_hours: routing.slaHours,
+        department: routing.deptName,
+        department_code: routing.deptCode,
+        routing_reason: routing.deptExplanation,
 
         // Confidence scoring
         confidence: this._calculateFinalConfidence(hybrid, geminiResult),
@@ -301,7 +305,7 @@ class EnhancedClassificationOrchestrator {
         },
 
         // Enhancement indicators
-        requires_review: hybrid.requiresManualReview || (imageValidation?.some(img => img.requiresReview)),
+        requires_review: Boolean(hybrid.requiresManualReview || imageValidation?.some(img => img.requiresReview)),
         gemini_adjusted: hybrid.geminiAdjusted || false,
         multi_label: multiLabelDecision.multiLabel,
         conflict_detected: hybrid.conflictDetected,
@@ -311,7 +315,7 @@ class EnhancedClassificationOrchestrator {
         processing_time_ms: Date.now() - startTime,
         enhancements_applied: {
           huggingface: !!huggingfaceResult,
-          semantic: !!textEmbedding,
+          semantic: !!mlBased,
           ml: !!mlBased,
           gemini: !!geminiResult,
           image: !!imageValidation,
@@ -322,7 +326,6 @@ class EnhancedClassificationOrchestrator {
         internal: {
           rule_based: ruleBased,
           huggingface_result: huggingfaceResult,
-          semantic_embedding: textEmbedding ? { dimension: textEmbedding.length } : null,
           ml_based: mlBased,
           hybrid_decision: hybrid,
           gemini_result: geminiResult,
@@ -506,30 +509,6 @@ class EnhancedClassificationOrchestrator {
   }
 
   /**
-   * Initialize pre-computed category embeddings
-   */
-  _initializeCategoryEmbeddings() {
-    // These should be pre-computed using all-mpnet-base-v2 model
-    // For now, returning structure that will be populated dynamically
-    return {
-      roads: new Array(768).fill(0),
-      water_supply: new Array(768).fill(0),
-      electricity: new Array(768).fill(0),
-      waste_management: new Array(768).fill(0),
-      drainage: new Array(768).fill(0),
-      infrastructure: new Array(768).fill(0),
-      parks: new Array(768).fill(0),
-      health: new Array(768).fill(0),
-      education: new Array(768).fill(0),
-      public_services: new Array(768).fill(0),
-      law_enforcement: new Array(768).fill(0),
-      street_lights: new Array(768).fill(0),
-      noise_pollution: new Array(768).fill(0),
-      other: new Array(768).fill(0)
-    };
-  }
-
-  /**
    * Save classification log
    */
   _saveLog(entry) {
@@ -561,8 +540,8 @@ class EnhancedClassificationOrchestrator {
       conflictsDetected: conflicts,
       avgProcessingTimeMs: avgTime.toFixed(0),
       enhancements: {
-        semantic: this.enableSemanticLayer,
-        ml: this.enableMLLayer,
+        semantic: textIntelligence.enabled(),
+        ml: textIntelligence.enabled(),
         gemini: this.enableGeminiLayer,
         image: this.enableImageLayer
       }

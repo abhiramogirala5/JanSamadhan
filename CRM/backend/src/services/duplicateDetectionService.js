@@ -1,6 +1,7 @@
 'use strict';
 const { supabase } = require('../config/supabase');
 const nlp = require('./nlpService');
+const textIntelligence = require('./textIntelligenceService');
 const clipImageService = require('./clipImageService');
 
 /**
@@ -130,6 +131,8 @@ class DuplicateDetectionService {
       .lte('longitude', lon + delta);
 
     if (error) {
+      // Before the CLIP migration the controller can still run text + GPS matching.
+      if (error.code === '42703' || error.code === 'PGRST204') throw error;
       console.warn('[DuplicateDetection] Supabase query failed:', error.message);
       return this._noResult('DB query error');
     }
@@ -164,6 +167,7 @@ class DuplicateDetectionService {
     }
 
     // ── 4. Score every candidate ────────────────────────────────────────────
+    const matches = await textIntelligence.semanticMatches(newComplaint, candidates);
     let bestScore  = 0;
     let bestParent = null;
     const scoredCandidates = [];
@@ -174,11 +178,13 @@ class DuplicateDetectionService {
 
       // Skip if Haversine distance > SEARCH_RADIUS_M (precise check)
       const dist = nlp.geoDistance(lat, lon, cLat, cLon);
-      if (dist > SEARCH_RADIUS_M) continue;
+      if (dist > SEARCH_RADIUS_M || c.parent_complaint_id === newComplaint.id) continue;
 
-      const textScore     = _textSimilarity(newComplaint, c);
+      const textScore = matches === null ? _textSimilarity(newComplaint, c) : (matches.get(c.id) ?? 0);
       const locationScore = _locationSimilarity(lat, lon, cLat, cLon);
       const imageScore    = imageSimilarities[c.id] ?? 0;
+      // Location alone reaches POSSIBLE at zero metres. Respect a negative E5 result.
+      if (matches !== null && !textScore && !imageScore) continue;
 
       const combined =
         weights.text     * textScore +

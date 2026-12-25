@@ -15,7 +15,7 @@ const PATTERNS = {
   education:        { kw: ['school','teacher','education','student','classroom','midday meal','textbook','scholarship','anganwadi','स्कूल','शिक्षक','पढ़ाई','छात्र','पढ़ने का कमरा'], rx: [/teacher\s*(absent|not\s*coming)/i,/midday\s*meal/i,/scholarship\s*(not|pending)/i], w: 0.8 },
   public_services:  { kw: ['service','office','certificate','ration','pension','subsidy','corrupt','bribe','aadhaar','voter id','patta','caste certificate','corruption','सेवा','कार्यालय','राशन','पेंशन','भ्रष्टाचार'], rx: [/ration\s*(not|card|shop)/i,/pension\s*(not|delayed)/i,/bribe\s*(demanded|taken)/i], w: 0.8 },
   law_enforcement:  { kw: ['police','crime','theft','robbery','harassment','traffic','accident','illegal','eve teasing','chain snatching','unknown people','suspicious people','trespassing','suspicious activity','intruder','breaking in','burglary','security','danger','threatening','abuse','stalking','पुलिस','अपराध','चोरी','दुर्घटना','यातायात','संदिग्ध','चोर','डकैती'], rx: [/illegal\s*(parking|construction)/i,/eve\s*teasing/i,/chain\s*snatching/i,/unknown\s*people/i,/suspicious\s*(people|activity|person)/i,/trespassing/i], w: 0.8 },
-  street_lights:    { kw: ['street light','streetlight','lamp post','light not working','bulb fused','lamp broken','no light at night','सड़क की बत्ती','लैंप','अंधेरा','dark at night'], rx: [/street\s*light\s*(not|broken|off|fused|out|dark)/i,/lamp\s*(broken|not|fused|out)/i,/light\s*not\s*(working|on)/i], w: 1.0 },
+  street_lights:    { kw: ['street light','streetlight','street lamp','streetlamp','lamp post','light not working','bulb fused','lamp broken','no light at night','सड़क की बत्ती','लैंप','अंधेरा','dark at night'], rx: [/street\s*light\s*(not|broken|off|fused|out|dark)/i,/lamp\s*(broken|not|fused|out)/i,/light\s*not\s*(working|on)/i], w: 1.0 },
   noise_pollution:  { kw: ['noise','loud','loudspeaker','music','honking','disturbing','disturbance','DJ','शोर','लाउड','संगीत','तेज आवाज'], rx: [/noise\s*(pollution|disturbance)/i,/loud\s*(music|speaker)/i], w: 0.8 }
 };
 
@@ -62,6 +62,8 @@ class NLPClassifier {
       
       // Exact keyword matching
       for (const kw of cfg.kw) {
+        // Avoid matching "park" inside "sparking" or "parking".
+        if (kw === 'park' && !/\bparks?\b/.test(pt)) continue;
         if (pt.includes(kw)) { 
           s += kw.split(' ').length * 1.5 * cfg.w; 
           matched.push(kw); 
@@ -190,6 +192,19 @@ class NLPClassifier {
     return Math.max(6, Math.min(Math.round(base*f*u), 240));
   }
 
+  hasCategory(category) {
+    return typeof category === 'string' && Object.hasOwn(DEPT, category);
+  }
+
+  routing(category, priority, text) {
+    const dept = this.hasCategory(category) ? DEPT[category] : DEPT.other;
+    return {
+      subCategory: this.getSubCategory(category, text),
+      deptCode: dept.code, deptName: dept.name, deptExplanation: dept.reason,
+      slaHours: this.calculateSLA(category, priority, text)
+    };
+  }
+
   classify(text) {
     if (!text||text.trim().length<3) {
       const d=DEPT.other;
@@ -216,7 +231,6 @@ class NLPClassifier {
     }
     
     const priority = this.detectPriority(text);
-    const d = DEPT[best]||DEPT.other;
     
     // Debug logging
     const topCategories = Object.entries(scores)
@@ -229,9 +243,7 @@ class NLPClassifier {
     return {
       category:best, confidence:parseFloat(confidence.toFixed(4)), priority,
       sentiment:this.detectSentiment(text), keywords:this.extractKeywords(text),
-      subCategory:this.getSubCategory(best,text),
-      deptCode:d.code, deptName:d.name, deptExplanation:d.reason,
-      slaHours:this.calculateSLA(best,priority,text)
+      ...this.routing(best, priority, text)
     };
   }
 

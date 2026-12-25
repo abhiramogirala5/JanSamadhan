@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import L from 'leaflet';
@@ -268,7 +268,6 @@ export default function FileComplaint() {
   const [nlpLoading, setNlpLoading] = useState(false);
   const [imageAnalysisResult, setImageAnalysisResult] = useState(null);
   const [imageAnalysisLoading, setImageAnalysisLoading] = useState(false);
-  const nlpTimer = useRef(null);
   const [selectedLang, setSelectedLangLocal] = useState('en');
   const { setActiveLang } = useLanguage();
   const { user } = useAuthStore();
@@ -353,7 +352,6 @@ export default function FileComplaint() {
           transcript += e.results[i][0].transcript;
         }
         setForm(prev => ({ ...prev, description: transcript }));
-        triggerNLPPreview(transcript);
       };
 
       rec.onerror = (e) => {
@@ -385,22 +383,28 @@ export default function FileComplaint() {
   };
 
   // ── Live NLP Preview ─────────────────────────────────────────────
-  const triggerNLPPreview = useCallback((text) => {
-    if (nlpTimer.current) clearTimeout(nlpTimer.current);
-    if (!text || text.trim().length < 3) { setNlpResult(null); return; }
-    nlpTimer.current = setTimeout(async () => {
+  useEffect(() => {
+    const text = form.description.trim();
+    setNlpResult(null);
+    setNlpLoading(false);
+    if (text.length < 3) return;
+
+    // Speech and typing both update the description. Only the latest edit
+    // may update the preview, even when a slower request finishes last.
+    let active = true;
+    const timer = setTimeout(async () => {
       setNlpLoading(true);
       try {
-        const result = await nlpAPI.preview(`${form.title} ${text}`, form.state_id || user?.state_id);
-        setNlpResult(result);
-      } catch { /* silent fail */ }
-      finally { setNlpLoading(false); }
+        const result = await nlpAPI.preview(`${form.title} ${text}`.trim(), form.state_id || user?.state_id);
+        if (active) setNlpResult(result);
+      } catch { /* Preview is optional. Submission runs classification again. */ }
+      finally { if (active) setNlpLoading(false); }
     }, 250);
-  }, [form.title, form.state_id, user?.state_id]);
-
-  useEffect(() => {
-    triggerNLPPreview(form.description);
-  }, [form.description, form.title, form.state_id, triggerNLPPreview]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [form.description, form.title, form.state_id, user?.state_id]);
 
   // Automatically trigger image analysis when NLP category arrives
   useEffect(() => {

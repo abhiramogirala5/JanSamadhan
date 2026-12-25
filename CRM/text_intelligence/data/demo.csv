@@ -1,0 +1,94 @@
+complaint_text,category,priority,language
+Please repaint the faded lane markings near the bus depot,roads,low,en
+రోడ్డు గుంతల వల్ల వాహనాలు వెళ్లలేకపోతున్నాయి,roads,high,te
+The road has caved in and a motorist is trapped,roads,critical,en
+There are two potholes on the road next to our school,roads,medium,en
+A small leak at the public water tap needs repair,water_supply,medium,en
+తాగునీరు మూడు రోజులుగా రావడం లేదు,water_supply,high,te
+Sewage in the drinking water has made several families seriously ill,water_supply,critical,en
+Please publish the timings for our water supply,water_supply,low,en
+The storm drain near our gate is clogged,drainage,medium,en
+नाले का गंदा पानी घरों में घुस रहा है,drainage,high,hi
+A pedestrian fell into an open manhole and is trapped,drainage,critical,en
+మురుగు కాలువ మూసుకుపోయింది,drainage,medium,te
+The transformer is on fire and sparking near homes,electricity,critical,en
+A live power cable has fallen into standing water,electricity,critical,en
+కరెంట్ వైరు తెగి రోడ్డుపై పడింది,electricity,critical,te
+दो दिन से पूरी कॉलोनी की बिजली बंद है,electricity,high,hi
+Please check the reading on my power meter,electricity,low,en
+Exposed live wire lying on the pavement by the shops,electricity,critical,en
+Electricity pole has fallen and the power lines are sparking,electricity,critical,en
+Someone has received an electric shock from a damaged supply cable,electricity,critical,en
+The electric box near the entrance is on fire,electricity,critical,en
+An overhead power line snapped and is hanging across the road,electricity,critical,en
+Power cables on the ground are a serious electrocution risk,electricity,critical,en
+The transformer outside our block keeps tripping,electricity,medium,en
+Electricity supply is intermittent in the colony,electricity,medium,en
+No electricity for two days in our village,electricity,high,en
+बिजली के तार से चिंगारी निकल रही है,electricity,critical,hi
+टूटा हुआ बिजली का तार सड़क पर गिरा है और करंट आ रहा है,electricity,critical,hi
+बिजली का मीटर ठीक से काम नहीं कर रहा है,electricity,medium,hi
+విద్యుత్ తీగ తగిలి ఒకరికి షాక్ కొట్టింది,electricity,critical,te
+ట్రాన్స్‌ఫార్మర్ దగ్గర మంటలు వస్తున్నాయి,electricity,critical,te
+మా ప్రాంతంలో రెండు రోజులుగా విద్యుత్ సరఫరా లేదు,electricity,high,te
+Bijli ke taar se spark aur dhuaan aa raha hai,electricity,critical,hinglish
+One street lamp flickers after sunset,street_lights,medium,en
+మా వీధిలో లైట్లు వెలగడం లేదు,street_lights,medium,te
+Please change the street light timer for winter,street_lights,low,en
+The street lights on the highway junction have all failed,street_lights,high,en
+Please place another waste bin at the entrance,waste_management,low,en
+చెత్త బండి వారం రోజులుగా రావడం లేదు,waste_management,high,te
+A pile of rubbish is blocking the exit from the market,waste_management,high,en
+Garbage collection missed our building today,waste_management,medium,en
+Please repair a cracked step at the community hall,infrastructure,medium,en
+The roof of the bus shelter is falling on passengers,infrastructure,critical,en
+భవనం గోడ కూలిపోయేలా ఉంది,infrastructure,high,te
+The public library could use a wheelchair ramp,infrastructure,low,en
+Please add benches to the park,parks,low,en
+The swing in the children's playground is broken,parks,medium,en
+పార్కులో గడ్డి పెరిగిపోయింది,parks,low,te
+बगीचे का फाटक टूट गया है,parks,medium,hi
+A large branch is hanging over the park play area,parks,high,en
+Garden sprinklers are broken and the lawn is drying out,parks,medium,en
+Please extend opening hours at the municipal garden,parks,low,en
+The park walking track has loose tiles,parks,medium,en
+The health centre has run out of essential medicines,health,high,en
+There is no oxygen for patients in the emergency ward,health,critical,en
+ప్రభుత్వ ఆసుపత్రిలో డాక్టర్ లేరు,health,high,te
+Please display the vaccination schedule at the clinic,health,low,en
+School textbooks have not arrived this term,education,medium,en
+Our government school has no maths teacher,education,medium,en
+स्कूल में बच्चों को दोपहर का खाना नहीं मिल रहा,education,high,hi
+మా పాఠశాలలో మరుగుదొడ్లు లేవు,education,high,te
+Please add more books to the school library,education,low,en
+Pupils are falling sick after eating the school midday meal,education,critical,en
+The headmaster is refusing admission to eligible students,education,high,en
+Please publish the timetable for the government school exams,education,low,en
+My birth certificate application is still pending,public_services,medium,en
+राशन कार्ड में मेरा नाम गलत है,public_services,medium,hi
+పింఛను రెండు నెలలుగా రావడం లేదు,public_services,high,te
+What are the working hours of the municipal office,public_services,low,en
+An armed gang is attacking people at the bus stand,law_enforcement,critical,en
+Please increase police patrols around the market,law_enforcement,low,en
+Someone stole my motorcycle from outside my house,law_enforcement,high,en
+మా వీధిలో దొంగతనాలు జరుగుతున్నాయి,law_enforcement,high,te
+कुछ लोग राहगीरों को धमका रहे हैं,law_enforcement,high,hi
+A woman is being assaulted at the station right now,law_enforcement,critical,en
+Vehicles are parked illegally in a no parking zone,law_enforcement,medium,en
+There are repeated chain snatching incidents by the shops,law_enforcement,high,en
+The loudspeaker outside our building plays music all night,noise_pollution,medium,en
+Please reduce the volume of the market announcements,noise_pollution,low,en
+రాత్రిపూట లౌడ్ స్పీకర్ల శబ్దం భరించలేకపోతున్నాం,noise_pollution,medium,te
+रात में तेज डीजे से नींद नहीं आती,noise_pollution,medium,hi
+The construction noise is disturbing hospital patients,noise_pollution,high,en
+A generator makes a deafening noise every evening,noise_pollution,medium,en
+Please restrict honking around the silent zone,noise_pollution,low,en
+Constant factory noise is affecting the entire neighbourhood,noise_pollution,high,en
+I need help finding the right office for my issue,other,low,en
+There is a stray cow wandering in the market,other,medium,en
+Please arrange a community meeting in our colony,other,low,en
+మా సమస్యను ఎవరికి చెప్పాలి,other,low,te
+कृपया मेरी समस्या सुनें,other,low,hi
+My previous complaint needs a follow up,other,medium,en
+Aggressive stray dogs are chasing commuters,other,high,en
+I would like to suggest a cultural festival,other,low,en

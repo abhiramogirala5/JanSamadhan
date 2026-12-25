@@ -1,6 +1,7 @@
 'use strict';
 const { supabase } = require('../config/supabase');
 const nlp = require('./nlpService');
+const textIntelligence = require('./textIntelligenceService');
 const { sendWhatsApp } = require('./whatsappService');
 const geocodingService = require('./geocodingService');
 
@@ -133,7 +134,7 @@ const handleIncoming = async (req, res) => {
 
 // ── STEP 1: Classify text, ask for state ─────────────────────────
 const startComplaintFlow = async (phone, user, text) => {
-  const result = nlp.classify(text);
+  const result = await textIntelligence.classify(text);
 
   setSession(phone, {
     step: 'awaiting_location_choice',
@@ -364,7 +365,8 @@ const fileComplaint = async (phone, user, data) => {
       actor_role: 'citizen',
       action: 'created',
       new_value: 'pending',
-      notes: `Filed via WhatsApp. Category: ${result.category}. Routed to ${deptName}. Location: ${district?.name || ''}, ${state?.name || ''}.`
+      notes: `Filed via WhatsApp. Category: ${result.category}. Routed to ${deptName}. Location: ${district?.name || ''}, ${state?.name || ''}.` +
+        (result.requiresReview ? ' [REQUIRES_REVIEW]' : '')
     });
 
     // Auto-assign officer by dept + district
