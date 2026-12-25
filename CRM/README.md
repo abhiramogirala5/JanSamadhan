@@ -19,6 +19,9 @@
 
 A full-stack, production-ready civic grievance platform for India that connects citizens to government departments for efficient complaint resolution. 
 
+See [Text Intelligence and Classification](text_intelligence/README.md) for the optional
+local IndicBERT, XGBoost and multilingual-E5 service, training datasets and evaluation.
+
 ## 📑 Table of Contents
 - [About the Project](#-about-the-project)
 - [Key Features](#-key-features)

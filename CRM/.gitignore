@@ -79,3 +79,10 @@ parse_pdf.py
 NOTIFICATION_SYSTEM.md
 PWA_MOBILE_OPTIMISATION.md
 UX4G_GIGW_COMPLIANCE.md
+
+# Text intelligence dependencies, local datasets and trained weights
+__pycache__/
+.venv/
+text_intelligence/artifacts/
+text_intelligence/data/*
+!text_intelligence/data/demo.csv

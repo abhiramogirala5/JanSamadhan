@@ -1,6 +1,7 @@
 'use strict';
 const { supabase } = require('../config/supabase');
 const nlp = require('../services/nlpService');
+const textIntelligence = require('../services/textIntelligenceService');
 const geocoding = require('../services/geocodingService');
 const imageProcessingService = require('../services/imageProcessingService');
 const geminiValidation = require('../services/geminiValidationService');
@@ -198,7 +199,7 @@ exports.previewClassification = async (req, res) => {
     if (USE_ENHANCED_CLASSIFICATION && enhancedOrchestrator) {
       try {
         const enhanced = await enhancedOrchestrator.classifyComplaint({
-          title: text,
+          title: '',
           description: text,
           audio_transcript: null,
           images: []
@@ -232,7 +233,8 @@ exports.previewClassification = async (req, res) => {
           department: dept?.name || enhanced.department,
           departmentCode: resolvedDeptCode,
           departmentConfidence: parseFloat(deptConf.toFixed(2)),
-          routing_reason: enhanced.internal?.rule_based?.deptExplanation || 'Classified by enhanced pipeline',
+          routing_reason: enhanced.routing_reason || enhanced.internal?.rule_based?.deptExplanation,
+          text_prediction: enhanced.internal?.ml_based || undefined,
           slaHours: enhanced.sla_hours,
           subCategory: enhanced.sub_category,
           keywords: enhanced.keywords,
@@ -247,8 +249,7 @@ exports.previewClassification = async (req, res) => {
       }
     }
 
-    // Fallback to rule-based pipeline
-    const r = nlp.classify(text);
+    const r = await textIntelligence.classify(text);
 
     // City-aware routing
     const cityMap = resolvedStateName ? CITY_DEPT_MAP[resolvedStateName] : null;
@@ -265,6 +266,7 @@ exports.previewClassification = async (req, res) => {
 
     return res.json({
       category: r.category, confidence: r.confidence, priority: r.priority,
+      text_prediction: r.model, requires_review: r.requiresReview,
       department: dept?.name || r.deptName, departmentCode: resolvedDeptCode,
       routing_reason: r.deptExplanation, slaHours: r.slaHours,
       subCategory: r.subCategory, keywords: r.keywords,
@@ -498,6 +500,9 @@ exports.fileComplaint = async (req, res) => {
           keywords: enhanced.keywords,
           subCategory: enhanced.sub_category,
           slaHours: enhanced.sla_hours,
+          deptExplanation: enhanced.routing_reason,
+          model: enhanced.internal?.ml_based || undefined,
+          requiresReview: enhanced.requires_review,
           deptCode: enhanced.department_code,
           deptName: enhanced.department
         };
@@ -536,9 +541,9 @@ exports.fileComplaint = async (req, res) => {
       }
     }
 
-    // Fallback to original rule-based pipeline if enhanced not available or failed
+    // Local text model with rule fallback when the enhanced pipeline is off.
     if (!classificaton) {
-      const r = nlp.classify(fullText);
+      const r = await textIntelligence.classify(fullText);
       classificaton = r;
       finalTitle = title || nlp.generateTitle(description || audio_transcript || '', r.category);
     }
@@ -798,6 +803,7 @@ exports.fileComplaint = async (req, res) => {
       timelineNotes += ` (Enhanced: ${Object.keys(enhancedMetadata.enhancements_applied).filter(k => enhancedMetadata.enhancements_applied[k]).join(', ')})`;
     }
 
+    if (!enhancedMetadata && classificaton.requiresReview) timelineNotes += ' [REQUIRES_REVIEW]';
     timelineNotes += geocodingAttempted ? (finalLatitude ? ' [GPS_AUTO_LOCATED]' : ' [GPS_LOOKUP_FAILED]') : '';
 
     await supabase.from('complaint_timeline').insert({
@@ -824,6 +830,7 @@ exports.fileComplaint = async (req, res) => {
       message: 'Complaint filed successfully',
       complaint,
       auto_detection: {
+        text_prediction: classificaton.model, requires_review: classificaton.requiresReview,
         category: classificaton.category, department: dept?.name || classificaton.deptName, priority: classificaton.priority,
         slaHours, confidence: classificaton.confidence, routing_reason: classificaton.deptExplanation,
         geocoding: geocodingAttempted ? {
@@ -847,17 +854,18 @@ const _checkDuplicates = async (newC) => {
     .select('id,title,description,latitude,longitude,category,parent_complaint_id,duplicate_count,citizen_id,priority')
     .eq('category', newC.category).neq('id', newC.id).neq('status', 'rejected').gte('created_at', since);
   if (!nearby?.length) return;
-  let parentId = null;
-  for (const c of nearby) {
-    if (nlp.isDuplicate(newC, c, 500, 0.2)) { parentId = c.parent_complaint_id || c.id; break; }
-  }
-  if (!parentId) return;
+  const match = await textIntelligence.duplicateCandidate(newC, nearby);
+  if (!match) return;
+  const parentId = match.parent_complaint_id || match.id;
+  if (parentId === newC.id) return;
   await supabase.from('complaints').update({ is_duplicate: true, parent_complaint_id: parentId }).eq('id', newC.id);
   const { data: parent } = await supabase.from('complaints').select('duplicate_count,priority,citizen_id,title').eq('id', parentId).single();
   if (parent) {
     const cnt = (parent.duplicate_count || 0) + 1;
     let p = parent.priority;
-    if (cnt >= 10) p = 'critical'; else if (cnt >= 5) p = 'high'; else if (cnt >= 3) p = 'medium';
+    if (cnt >= 10) p = 'critical';
+    else if (cnt >= 5 && p !== 'critical') p = 'high';
+    else if (cnt >= 3 && p === 'low') p = 'medium';
     await supabase.from('complaints').update({ duplicate_count: cnt, priority: p }).eq('id', parentId);
     if (parent.citizen_id) await addCitizenPoints(parent.citizen_id, POINTS.DUPLICATE_VERIFIED);
     // Notify both: filer (duplicate detected) and parent's citizen (milestone)
