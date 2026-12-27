@@ -1,3 +1,0 @@
-{
-  "ignore": ["*.sqlite", "*.sqlite-journal", "*.db", "uploads/*"]
-}

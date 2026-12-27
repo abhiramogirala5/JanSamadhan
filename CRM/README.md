@@ -1,189 +1,121 @@
 <h1 align="center">🏛️ JanSamadhan — जन समाधान</h1>
 
 <div align="center">
-  <h3>National Smart Civic Grievance Management System</h3>
+  <h3>Civic Grievance Management System (AIML Major Project)</h3>
   <p><em>"जन की आवाज़, सरकार के द्वार" — Citizen's Voice at Government's Door</em></p>
 </div>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Status-Active-success?style=for-the-badge" alt="Status" />
-  <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License" />
-  <img src="https://img.shields.io/badge/Node.js-18+-green.svg?style=for-the-badge&logo=node.js" alt="Node.js" />
-  <img src="https://img.shields.io/badge/React-18.x-61DAFB.svg?style=for-the-badge&logo=react&logoColor=black" alt="React" />
-  <img src="https://img.shields.io/badge/Supabase-Database-3ECF8E.svg?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
-  <img src="https://img.shields.io/badge/Docker-Supported-2496ED.svg?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" />
-  <img src="https://img.shields.io/badge/Contributions-Welcome-orange.svg?style=for-the-badge" alt="Contributions" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Frontend-React_19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
+  <img src="https://img.shields.io/badge/Database-Supabase_Postgres-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
+  <img src="https://img.shields.io/badge/ML-Conventional_NLP_%26_CV-orange?style=for-the-badge" alt="Conventional ML" />
 </p>
 
 ---
 
-A full-stack, production-ready civic grievance platform for India that connects citizens to government departments for efficient complaint resolution. 
+JanSamadhan is a full-stack civic grievance platform that classifies, routes, deduplicates, and tracks citizen complaints using **conventional NLP, ML, computer vision, and geospatial intelligence** — with **zero LLMs or hosted generative AI APIs**.
 
-See [Text Intelligence and Classification](text_intelligence/README.md) for the optional
-local IndicBERT, XGBoost and multilingual-E5 service, training datasets and evaluation.
-
-## 📑 Table of Contents
-- [About the Project](#-about-the-project)
-- [Key Features](#-key-features)
-- [Technology Stack](#-technology-stack)
-- [System Architecture](#-system-architecture)
-- [Getting Started (Local Development)](#-getting-started-local-development)
-- [Docker Deployment](#-docker-deployment)
-- [API Documentation](#-api-documentation-reference)
-- [Security Standards](#-security-standards)
-- [License](#-license--attribution)
+See [Text Intelligence Service](backend/text_intelligence/README.md) for the local IndicBERTv2 + multilingual-E5 + XGBoost service, training datasets, and evaluation metrics.
 
 ---
 
-## 📖 About the Project
+## 📁 Folder Layout
 
-JanSamadhan is an end-to-end CRM (Citizen Relationship Management) tool developed to bridge the communication gap between citizens and local government bodies. By incorporating **AI-driven NLP classification**, **location-based hotspot tracking**, and an engaging **gamification and leaderboard system**, it guarantees high-speed complaint resolution and transparent governance.
-
-This platform operates independently of external paid APIs, ensuring **zero operating costs** for core analytical features like geography routing, sentiment analysis, and issue classification.
+```text
+CRM/
+├── frontend/                   # React 19 + Vite 8 + Leaflet + i18next + PWA
+└── backend/                    # FastAPI + SQLAlchemy 2.x + Alembic + Pytest
+    ├── app/
+    │   ├── api/routes/         # Auth, complaints, departments, NLP, image, location, social, notifications, admin, WhatsApp
+    │   ├── core/               # Config, constants, error handlers, security (scrypt + JWT)
+    │   ├── database/           # SQLAlchemy base & lazy session engine
+    │   ├── models/             # ORM models
+    │   ├── schemas/            # Pydantic v2 DTOs
+    │   └── services/           # Rules, ML gateway, fusion, assignment/SLA, gamification, geocoding, notifications, storage, WhatsApp
+    ├── clip_service/           # Flask CLIP ViT-B/32 service (:5001)
+    ├── text_intelligence/      # FastAPI IndicBERTv2 + E5 + XGBoost service (:8001)
+    ├── scripts/                # Utility scripts (e.g. update_translations.py)
+    ├── tests/                  # Pytest suite (31 passing tests on isolated SQLite)
+    └── seed_departments.py     # Telangana department definitions (GHMC, HMWSSB, TSSPDCL, etc.)
+```
 
 ---
 
 ## ✨ Key Features
 
-### 👤 Citizen Portal
-- **Location-Aware Registration:** 7-Level Geographic Hierarchy (Country → State → ... → Gram Panchayat).
-- **Smart Complaint Filing:** Auto-classifies issues via natural language processing. Attach GPS tags and photos easily.
-- **Real-Time Tracking & Notifications:** Keep track of the complaint timeline with fully transparent audit logs.
-- **Community Engagement:** Upvote public complaints and leave comments to attract official attention.
-- **Interactive Hotspot Map:** See visually where civic issues are concentrated in your area.
-
-### 👮 Official & Government Portal
-- **Departmental Queue:** Organized workflows tailored dynamically to designated departments.
-- **Status Lifecycle:** Transition from Assigned → In Progress → Resolved. Automatic SLA warnings.
-- **Analytics Dashboard:** Monitor departmental resolution rates, pending queues, and monthly trends.
-
-### ⚙️ System Admin Portal
-- **User & Department Management:** Add or revoke officer privileges, map officials to districts/departments.
-- **Performance Diagnostics:** High-level overview of system health and metrics.
+- **Citizen Portal:** 3-step filing with GPS/voice/multi-image evidence, 7-level location hierarchy, live non-LLM classification preview, timeline audit trail, upvotes/comments, public feed, hotspot map, leaderboards, and multilingual UI (i18next).
+- **Officer & Admin Portals:** Department queues, lifecycle transitions (`submitted → assigned → in_progress → resolved / rejected / escalated`), manual overrides, SLA deadline tracking & escalation (Level 1→2→3), officer management, system stats, and batch geocoding.
+- **WhatsApp Bot (Twilio):** File complaints via plain text or GPS location share, check complaint status (`STATUS`), and receive lifecycle alerts — mapped to `/api/webhook/whatsapp`.
+- **Notifications:** Persistent Postgres notifications + preferences + real-time Server-Sent Events (`/api/notifications/stream`).
+- **Gamification:** Citizen & officer points, badge tiers, and monthly department performance rollups.
 
 ---
 
-## 🛠️ Technology Stack
+## 🧠 AIML Architecture (No LLMs)
 
-| Domain | Tools & Technologies |
-| :--- | :--- |
-| **Frontend** | React 18, React Router v6, Zustand, Tailwind CSS / Custom CSS, Chart.js, Leaflet |
-| **Backend** | Node.js, Express.js, JWT, Bcrypt |
-| **Database** | Supabase (PostgreSQL), Storage Buckets |
-| **AI & NLP** | `natural` (TF-IDF, Tokenizer, Stemmer), Jaccard Similarity Algorithm |
-| **Mapping** | OpenStreetMap, Nominatim (Geocoding) |
-| **DevOps & Deployment**| Docker, Docker Compose |
+| Layer | Service | Role |
+| :--- | :--- | :--- |
+| **Rules & Routing** | `backend/app/services/rules.py` | Multilingual keyword classifier (14 categories), priority/safety cues, Telangana department routing, SLA calculation, Haversine & Jaccard similarity |
+| **Text Intelligence** | `backend/text_intelligence/` (`:8001`) | Fine-tuned IndicBERTv2 + `multilingual-e5-small` (384-dim) + XGBoost category & priority classifiers |
+| **Vision (CLIP)** | `backend/clip_service/` (`:5001`) | CLIP ViT-B/32 image embeddings (512-dim), zero-shot relevance, batch image similarity |
+| **Fusion & Dedup** | `backend/app/services/fusion.py` | Deterministic hybrid classification (never demotes rule-detected critical hazards) and multimodal duplicate score (`0.35 text + 0.40 image + 0.25 location`, or `0.60 text + 0.40 location` without image) |
 
 ---
 
-## 🏗️ System Architecture
+## 🚀 Local Development
 
-### NLP Classification (Zero External APIs)
-- **Auto-Categorization:** Translates text (including Hindi transliterations) identifying up to 14 distinct issue types.
-- **Priority Scaling:** Identifies urgency through language cues.
-- **Duplicate Detection (De-duplication):** Haversine Formula (GPS Proximity) + Jaccard Similarity (Text comparison).
+### 1. FastAPI Backend (`:5000`)
+```powershell
+cd CRM\backend
+# Set DATABASE_URL=postgresql+psycopg://... in .env (plus optional Twilio keys)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 5000 --reload
+```
 
-### Gamification Engine (Points & Badges)
-⭐ **Citizens:** Earn points by filing validated complaints, getting upvotes, or highlighting community hotspots. (Ranks: Newcomer → Civic Hero).  
-🏅 **Officers:** Ranked on quick resolutions, achieving SLAs, and priority handling. (Ranks: New Officer → Excellence Award).
+Run backend tests:
+```powershell
+.\CRM\backend\.venv\Scripts\python.exe -m pytest CRM\backend\tests -v
+```
 
----
+### 2. Optional ML Microservices
+- **Text Intelligence (`:8001`):** See [backend/text_intelligence/README.md](backend/text_intelligence/README.md).
+- **CLIP Service (`:5001`):** Run `CRM\backend\clip_service\start_clip_service.bat`.
 
-## 🚀 Getting Started (Local Development)
-
-Follow these steps to set up this application locally.
-
-### Prerequisites
-- Node.js (v18 or higher)
-- npm or yarn
-- A free [Supabase](https://supabase.com/) account for backend as a Service
-
-### 1️⃣ Supabase Setup
-1. Create a new project on [Supabase.com](https://supabase.com/).
-2. Navigate to the **SQL Editor** and run the contents of `backend/src/config/schema.sql`.
-3. Create a public storage bucket named `complaint-images`.
-4. Extrapolate your `Project URL`, `anon public` key, and `service_role` key from **Settings > API**.
-
-### 2️⃣ Backend Installation
-```bash
-cd backend
-cp .env.example .env
-
-# Edit .env with your Supabase credentials:
-# SUPABASE_URL=...
-# SUPABASE_ANON_KEY=...
-# SUPABASE_SERVICE_ROLE_KEY=...
-# JWT_SECRET=...
-
+### 3. React Frontend (`:3000`)
+```powershell
+cd CRM\frontend
 npm install
 npm run dev
 ```
-*Backend runs locally on `http://localhost:5000`.*
 
-### 3️⃣ Frontend Installation
-```bash
-cd frontend
-cp .env.example .env
-
-# Edit .env: REACT_APP_API_URL=http://localhost:5000/api
-
-npm install
-npm start
-```
-*Frontend runs locally on `http://localhost:3000`.*
-
-### 4️⃣ First Admin Setup
-In your Supabase SQL Editor, run this snippet to grant absolute control to the first account:
-```sql
-UPDATE users SET role = 'super_admin' WHERE email = 'YOUR_REGISTERED_EMAIL';
-```
+*(Frontend expects `VITE_API_URL=http://127.0.0.1:5000/api`.)*
 
 ---
 
-## 🐳 Docker Deployment
+## 🗂️ API Overview
 
-For standardized staging or production environments:
-```bash
-# Clone the repository and configure your .env files
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
+All routes are mounted under both `/api` and `/api/v1`:
 
-# Spin up the containers
-docker-compose up --build -d
-
-# View live application logs
-docker-compose logs -f
-```
-
----
-
-## 🗂️ API Documentation Reference
-
-**Auth Endpoints**
-- `POST /api/auth/register` · `POST /api/auth/login` · `GET /api/auth/profile`
-
-**Complaints Core**
-- `POST /api/complaints` (Create) · `GET /api/complaints` (List) · `PUT /api/complaints/:id/status` (Update Lifecycle)
-
-**Analytics & Gamification**
-- `GET /api/leaderboard/citizens` · `GET /api/complaints/dashboard` · `GET /api/complaints/hotspots`
-
-*(See `backend/src/routes` for complete comprehensive routing details)*
+- **Health:** `GET /health`
+- **Auth:** `POST /auth/register`, `POST /auth/login`, `GET/PUT /auth/profile`, `PUT /auth/change-password`
+- **Complaints:** `POST/GET /complaints`, `GET /complaints/my`, `GET /complaints/hotspots`, `GET /complaints/dashboard`, `GET /complaints/delete-reasons`, `GET/PATCH/DELETE /complaints/{public_id}`, `PUT/PATCH /complaints/{public_id}/status`, `POST /complaints/{public_id}/assign`, `POST /complaints/{public_id}/attachments`, `POST /complaints/{public_id}/analysis`
+- **ML & Media Preview:** `POST /nlp/preview`, `POST /nlp/generate-title`, `POST /image/analyze`
+- **Location:** `GET /location/{states,districts,corporations,municipalities,talukas,mandals,gram-panchayats}`, `POST /location/resolve-gps`
+- **Social & Leaderboards:** `POST /complaints/{public_id}/{upvote,comments}`, `GET /leaderboard/{citizens,departments,officers,area,district}`
+- **Notifications:** `GET /notifications`, `GET /notifications/stream` (SSE), `PUT /notifications/{read,preferences}`, `DELETE /notifications`
+- **Admin:** `GET /admin/{users,departments,stats,escalated}`, `POST /admin/{officers,geocode-complaints}`, `PUT /admin/users/{id}/{toggle-status,department}`, `DELETE /admin/complaints/{public_id}`
+- **WhatsApp Webhook:** `POST /webhook/whatsapp` (Twilio form-encoded)
 
 ---
 
-## 🔐 Security Standards
-*   **Role-Based Access Control (RBAC):** Distinct boundaries for Citizens, Officers, and Admins.
-*   **Rate Limiting:** DDoS prevention via 200 req/15min guards.
-*   **Data Isolation:** Supabase Row Level Security (RLS) ensures citizens only manipulate their own reporting.
-*   **Hashing:** bcryptjs handles all sensitive storage points.
+## 🔐 Security Notes
+
+- Password hashing uses stdlib `scrypt` with salt; tokens use signed HS256 JWT (`Authorization: Bearer <token>` or SSE `?token=`).
+- Upload storage verifies magic bytes (not just `Content-Type`) and computes SHA-256 checksums.
+- Never commit `.env`, API keys, uploaded citizen media, or trained model weights.
 
 ---
 
-## 📄 License & Attribution
+## 📄 License
 
-Distributed under the **MIT License**. Free to adopt, modify, and distribute for public civic good.
-
-<p align="center">
-  <em>Built for the National Hackathon — Empowering Citizens, Enabling Government 🇮🇳</em>
-</p>
+Distributed under the **MIT License**.

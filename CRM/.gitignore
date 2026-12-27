@@ -17,6 +17,7 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
+.vscode/
 
 # Build outputs
 dist/
@@ -82,7 +83,8 @@ UX4G_GIGW_COMPLIANCE.md
 
 # Text intelligence dependencies, local datasets and trained weights
 __pycache__/
+.pytest_cache/
 .venv/
-text_intelligence/artifacts/
-text_intelligence/data/*
-!text_intelligence/data/demo.csv
+backend/text_intelligence/artifacts/
+backend/text_intelligence/data/*
+!backend/text_intelligence/data/demo.csv
