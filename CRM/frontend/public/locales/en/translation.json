@@ -269,5 +269,10 @@
     "efficient_officer": "Efficient Officer",
     "star_officer": "Star Officer",
     "excellence_award": "Excellence Award"
-  }
+  },
+  "nav_my_queue": "Queue",
+  "nav_clear_all": "Clear all",
+  "nav_govt_portal": "Govt Portal",
+  "nav_all_complaints": "All Complaints",
+  "nav_users": "Users"
 }

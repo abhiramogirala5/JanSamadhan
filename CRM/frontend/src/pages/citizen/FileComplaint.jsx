@@ -1,3 +1,7 @@
+import { categoryLabel, tr, useLocale } from '../../translate';
+import { LANG_CODES, LANG_LABELS, CATEGORIES } from '../../languages';
+import useLocationDetection from '../../hooks/useLocationDetection';
+import { readPhotos } from '../../services/photos';
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -10,15 +14,10 @@ import { buildFieldPrompt, buildDescriptionReadout, buildClassificationReadout }
 import { useLanguage } from '../../context/LanguageContext';
 import useAuthStore from '../../store/authStore';
 
-// Fix Leaflet default marker icon path issue in bundlers
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
+import { mapIcon } from '../../services/mapIcon';
 
-function InteractiveLocationPicker({ form, setForm }) {
+function InteractiveLocationPicker({ form, pin }) {
+  useLocale();
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
@@ -37,36 +36,15 @@ function InteractiveLocationPicker({ form, setForm }) {
     setSearchResults([]);
     setSearchQuery(result.display_name.split(',').slice(0, 2).join(', '));
 
-    setForm(prev => ({ ...prev, latitude: lat, longitude: lon }));
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([lat, lon], 16);
-      if (markerRef.current) {
-        markerRef.current.setLatLng([lat, lon]);
-      }
-    }
-
-    try {
-      const resolved = await locationAPI.resolveGPSLocation(lat, lon);
-      setForm(prev => ({
-        ...prev,
-        latitude: lat,
-        longitude: lon,
-        address: resolved.address || prev.address || result.display_name,
-        pincode: resolved.pincode || prev.pincode,
-        state_id: resolved.state_id || prev.state_id,
-        state_name: resolved.state_name || prev.state_name,
-        district_id: resolved.district_id || '',
-        taluka_id: resolved.taluka_id || '',
-        mandal_id: resolved.mandal_id || ''
-      }));
-      toast.success('📍 Location pinned & fields updated!');
-    } catch {
-      toast.success('📍 Location pinned!');
-    }
+    pin(lat, lon, result.display_name);
   };
 
+  const searchId = useRef(0);
+  useEffect(() => () => { clearTimeout(searchTimeoutRef.current); searchId.current++; }, []);
   const handleSearchChange = (val) => {
+    const id = ++searchId.current;
     setSearchQuery(val);
+    setSearchResults([]);
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     if (!val || val.trim().length < 3) {
       setSearchResults([]);
@@ -78,11 +56,15 @@ function InteractiveLocationPicker({ form, setForm }) {
       try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(val)}&addressdetails=1&limit=5`);
         const data = await res.json();
-        setSearchResults(data || []);
+        if (!res.ok) throw new Error();
+        if (id === searchId.current) {
+          setSearchResults(data || []);
+          if (!data?.length) toast(tr('No matching location found'));
+        }
       } catch (err) {
-        console.error('[Nominatim search error]', err);
+        if (id === searchId.current) toast.error(tr("Location search failed. Try again or place the pin manually."));
       } finally {
-        setSearching(false);
+        if (id === searchId.current) setSearching(false);
       }
     }, 350);
   };
@@ -97,45 +79,23 @@ function InteractiveLocationPicker({ form, setForm }) {
 
     try {
       const initialZoom = (form.latitude && form.longitude) ? 15 : 12;
-      const map = L.map(mapContainerRef.current, { scrollWheelZoom: false }).setView(coords, initialZoom);
+      const map = L.map(mapContainerRef.current, { scrollWheelZoom: false, zoomAnimation: false }).setView(coords, initialZoom);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap contributors'
       }).addTo(map);
 
-      const marker = L.marker(coords, { draggable: true }).addTo(map);
-      marker.bindPopup('📍 <strong>Drag pin or click map</strong> to set exact spot');
+      const marker = L.marker(coords, { draggable: true, icon: mapIcon }).addTo(map);
 
-      const onMarkerMoved = async (newLat, newLon) => {
-        setForm(p => ({ ...p, latitude: newLat, longitude: newLon }));
-        try {
-          const resolved = await locationAPI.resolveGPSLocation(newLat, newLon);
-          setForm(prev => ({
-            ...prev,
-            latitude: newLat,
-            longitude: newLon,
-            address: resolved.address || prev.address,
-            pincode: resolved.pincode || prev.pincode,
-            state_id: resolved.state_id || prev.state_id,
-            state_name: resolved.state_name || prev.state_name,
-            district_id: resolved.district_id || '',
-            taluka_id: resolved.taluka_id || '',
-            mandal_id: resolved.mandal_id || ''
-          }));
-          toast.success('📍 Pin updated: ' + (resolved.address || 'Location captured'));
-        } catch {
-          toast.success('📍 Pin moved!');
-        }
-      };
 
       marker.on('dragend', (e) => {
         const { lat, lng } = e.target.getLatLng();
-        onMarkerMoved(lat, lng);
+        pin(lat, lng);
       });
 
       map.on('click', (e) => {
         const { lat, lng } = e.latlng;
         marker.setLatLng([lat, lng]);
-        onMarkerMoved(lat, lng);
+        pin(lat, lng);
       });
 
       mapInstanceRef.current = map;
@@ -146,7 +106,7 @@ function InteractiveLocationPicker({ form, setForm }) {
 
     return () => {
       if (mapInstanceRef.current) {
-        try { mapInstanceRef.current.remove(); } catch (e) {}
+        try { mapInstanceRef.current.stop().remove(); } catch (e) {}
         mapInstanceRef.current = null;
       }
     };
@@ -158,7 +118,7 @@ function InteractiveLocationPicker({ form, setForm }) {
       const lon = parseFloat(form.longitude);
       if (!isNaN(lat) && !isNaN(lon)) {
         markerRef.current.setLatLng([lat, lon]);
-        mapInstanceRef.current.setView([lat, lon], 16);
+        mapInstanceRef.current.setView([lat, lon], 16, { animate: false });
       }
     }
   }, [form.latitude, form.longitude]);
@@ -173,7 +133,7 @@ function InteractiveLocationPicker({ form, setForm }) {
             type="text"
             className="form-control"
             style={{ paddingLeft: 38, paddingRight: searching ? 40 : 12, height: 44, borderRadius: 8, fontSize: '0.9rem' }}
-            placeholder="Search your area, colony, or landmark (e.g. Bachupally, Miyapur, Kompally...)"
+            placeholder={tr("Search your area, colony, or landmark (e.g. Bachupally, Miyapur, Kompally...)")}
             value={searchQuery}
             onChange={e => handleSearchChange(e.target.value)}
           />
@@ -228,7 +188,7 @@ function InteractiveLocationPicker({ form, setForm }) {
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           border: '1px solid rgba(0,0,0,0.08)'
         }}>
-          <span>📍 <strong>Tip:</strong> Drag the pin or click anywhere on the map to place it.</span>
+          <span>📍 <strong>{tr("Tip:")}</strong> {tr("Drag the pin or click anywhere on the map to place it.")}</span>
           {form.latitude && (
             <span style={{ color: '#2E7D32', fontWeight: 600 }}>
               {parseFloat(form.latitude).toFixed(4)}, {parseFloat(form.longitude).toFixed(4)}
@@ -240,15 +200,6 @@ function InteractiveLocationPicker({ form, setForm }) {
   );
 }
 
-const LANG_CODES = {
-  en: 'en-IN', hi: 'hi-IN', te: 'te-IN', ta: 'ta-IN',
-  mr: 'mr-IN', kn: 'kn-IN', gu: 'gu-IN', bn: 'bn-IN', pa: 'pa-IN'
-};
-const LANG_LABELS = {
-  en: 'English', hi: 'हिंदी', te: 'తెలుగు', ta: 'தமிழ்',
-  mr: 'मराठी', kn: 'ಕನ್ನಡ', gu: 'ગુજરાતી', bn: 'বাংলা', pa: 'ਪੰਜਾਬੀ'
-};
-
 const DEPT_COLORS = {
   PWD: '#E65100', HMWSSB: '#0277BD', TGSPDCL: '#F9A825',
   SSWM: '#558B2F', PRD: '#2E7D32', HFW: '#C62828',
@@ -257,25 +208,21 @@ const DEPT_COLORS = {
 };
 
 export default function FileComplaint() {
+  useLocale();
   const navigate = useNavigate();
   const fileInputRef = useRef();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [gettingGPS, setGettingGPS] = useState(false);
+
   const [isRecording, setIsRecording] = useState(false);
   const [recognition, setRecognition] = useState(null);
-  const [nlpResult, setNlpResult] = useState(null);
+  const [preview, setNlpResult] = useState(null);
   const [nlpLoading, setNlpLoading] = useState(false);
   const [imageAnalysisResult, setImageAnalysisResult] = useState(null);
   const [imageAnalysisLoading, setImageAnalysisLoading] = useState(false);
-  const [selectedLang, setSelectedLangLocal] = useState('en');
-  const { setActiveLang } = useLanguage();
+  const { activeLang, setActiveLang: setSelectedLang } = useLanguage();
+  const selectedLang = activeLang.split('-')[0];
   const { user } = useAuthStore();
-
-  const setSelectedLang = (code) => {
-    setSelectedLangLocal(code);
-    setActiveLang(LANG_CODES[code] || 'en-IN');
-  };
 
   const DEFAULT_FORM = {
     title: '', description: '', audio_transcript: '',
@@ -288,7 +235,7 @@ export default function FileComplaint() {
   // Restore draft or start fresh
   const [form, setForm] = useState(() => {
     try {
-      const saved = localStorage.getItem('complaint_draft');
+      const saved = localStorage.getItem('complaint_draft_' + user.id);
       if (saved) {
         // Defer toast to after first render
         return JSON.parse(saved);
@@ -296,21 +243,6 @@ export default function FileComplaint() {
     } catch {}
     return DEFAULT_FORM;
   });
-
-  // Sync profile location if loaded after mount
-  useEffect(() => {
-    if (user && !form.state_id && user.state_id) {
-      setForm(prev => ({
-        ...prev,
-        state_id: user.state_id || prev.state_id,
-        district_id: user.district_id || prev.district_id,
-        taluka_id: user.taluka_id || prev.taluka_id,
-        mandal_id: user.mandal_id || prev.mandal_id,
-        address: prev.address || user.address || '',
-        pincode: prev.pincode || user.pincode || ''
-      }));
-    }
-  }, [user]);
 
   // Voice recognition support check
   const voiceSupported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -320,18 +252,19 @@ export default function FileComplaint() {
     // Don't save if form is empty
     const hasContent = form.title || form.description || form.audio_transcript;
     if (hasContent) {
-      localStorage.setItem('complaint_draft', JSON.stringify(form));
+      try { localStorage.setItem('complaint_draft_' + user.id, JSON.stringify(form)); }
+      catch { try { localStorage.setItem('complaint_draft_' + user.id, JSON.stringify({ ...form, images: [] })); } catch { /* storage unavailable */ } }
     }
   }, [form]);
 
   // Notify user if draft was restored
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('complaint_draft');
+      const saved = localStorage.getItem('complaint_draft_' + user.id);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.title || parsed.description) {
-          toast('Draft restored. Your previous progress has been saved.', { icon: 'restore' });
+          toast(tr("Draft restored. Your previous progress has been saved."), { icon: 'restore' });
         }
       }
     } catch {}
@@ -355,30 +288,31 @@ export default function FileComplaint() {
       };
 
       rec.onerror = (e) => {
-        if (e.error === 'not-allowed') toast.error('Microphone permission denied. Please allow microphone access.');
-        else if (e.error === 'no-speech') toast('No speech detected. Please speak clearly.');
+        if (e.error === 'not-allowed') toast.error(tr("Microphone permission denied. Please allow microphone access."));
+        else if (e.error === 'no-speech') toast(tr("No speech detected. Please speak clearly."));
         setIsRecording(false);
       };
 
       rec.onend = () => setIsRecording(false);
       setRecognition(rec);
+      return () => { rec.onresult = null; rec.abort(); };
     }
   }, [selectedLang]);
 
   const toggleVoice = () => {
     if (!recognition) {
-      toast.error('Voice input is not supported in your browser. Please use Chrome or Edge.');
+      toast.error(tr("Voice input is not supported in your browser. Please use Chrome or Edge."));
       return;
     }
     if (isRecording) {
       recognition.stop();
       setIsRecording(false);
-      toast('Voice recording stopped ✓');
+      toast(tr("Voice recording stopped ✓"));
     } else {
       recognition.lang = LANG_CODES[selectedLang] || 'en-IN';
-      recognition.start();
+      try { recognition.start(); } catch { return; }
       setIsRecording(true);
-      toast('🎤 Listening... Speak your complaint now', { duration: 3000 });
+      toast(tr("🎤 Listening... Speak your complaint now"), { duration: 3000 });
     }
   };
 
@@ -386,16 +320,15 @@ export default function FileComplaint() {
   useEffect(() => {
     const text = form.description.trim();
     setNlpResult(null);
-    setNlpLoading(false);
+    setNlpLoading(text.length >= 3);
     if (text.length < 3) return;
 
     // Speech and typing both update the description. Only the latest edit
     // may update the preview, even when a slower request finishes last.
     let active = true;
     const timer = setTimeout(async () => {
-      setNlpLoading(true);
       try {
-        const result = await nlpAPI.preview(`${form.title} ${text}`.trim(), form.state_id || user?.state_id);
+        const result = await nlpAPI.preview(`${form.title} ${text}`.trim(), form.state_id || user?.state_id, form.manual_category);
         if (active) setNlpResult(result);
       } catch { /* Preview is optional. Submission runs classification again. */ }
       finally { if (active) setNlpLoading(false); }
@@ -404,174 +337,80 @@ export default function FileComplaint() {
       active = false;
       clearTimeout(timer);
     };
-  }, [form.description, form.title, form.state_id, user?.state_id]);
+  }, [form.description, form.title, form.manual_category, form.state_id, user?.state_id]);
 
-  // Automatically trigger image analysis when NLP category arrives
+  const [readingPhotos, setReadingPhotos] = useState(false);
+  const replaceIndex = useRef(null);
+  const [retry, setRetry] = useState(0);
+  const photoText = [...new Set([form.title, form.description, form.audio_transcript].filter(Boolean).map(t => t.trim()))].join(' ').trim();
+  const nlpResult = preview;
+  const category = nlpResult?.category;
+
   useEffect(() => {
-    if (form.images.length > 0 && nlpResult?.category && !imageAnalysisLoading && !imageAnalysisResult) {
-      analyzeImageContent(form.images);
-    }
-  }, [nlpResult?.category, form.images]);
-
-  // ── GPS Location ─────────────────────────────────────────────────
-  const getGPS = () => {
-    if (!navigator.geolocation) { toast.error('GPS not available on this device'); return; }
-    setGettingGPS(true);
-    toast('📡 Getting your location...', { duration: 2000 });
-
-    const resolveAndFill = async (latitude, longitude) => {
-      // Immediately set coordinates so the map updates
-      setForm(p => ({ ...p, latitude, longitude }));
-
-      try {
-        const resolved = await locationAPI.resolveGPSLocation(latitude, longitude);
-        console.log('[GPS] Resolved location:', resolved);
-
-        setForm(prev => ({
-          ...prev,
-          latitude,
-          longitude,
-          address: resolved.address || prev.address,
-          pincode: resolved.pincode || prev.pincode,
-          state_id: resolved.state_id || prev.state_id,
-          state_name: resolved.state_name || prev.state_name,
-          district_id: resolved.district_id || prev.district_id,
-          taluka_id: resolved.taluka_id || prev.taluka_id,
-          mandal_id: resolved.mandal_id || prev.mandal_id
-        }));
-
-        const parts = [];
-        if (resolved.address) parts.push(resolved.address);
-        if (resolved.state_name) parts.push(resolved.state_name);
-        toast.success(parts.length > 0 ? `📍 Location: ${parts.join(', ')}` : 'GPS location captured!');
-      } catch (err) {
-        console.warn('[GPS] Address resolution failed:', err);
-        toast.success('GPS coordinates captured!');
-      }
-      setGettingGPS(false);
-    };
-
-    // Try fast cached position first (instant), then high-accuracy
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolveAndFill(coords.latitude, coords.longitude),
-      (err) => {
-        console.warn('[GPS] First attempt failed:', err.message);
-        if (err.code === 1) {
-          // Permission denied — can't retry
-          setGettingGPS(false);
-          toast.error('Location access denied. Please enter your location manually.');
-          return;
-        }
-        // Retry with low accuracy and longer cache
-        navigator.geolocation.getCurrentPosition(
-          ({ coords }) => resolveAndFill(coords.latitude, coords.longitude),
-          () => {
-            setGettingGPS(false);
-            toast.error('Could not get location. Please enter manually.');
-          },
-          { timeout: 12000, enableHighAccuracy: false, maximumAge: 300000 }
-        );
-      },
-      { timeout: 5000, enableHighAccuracy: false, maximumAge: 60000 }
-    );
-  };
-
-  // ── Analyze Image (Core Logic) ──────────────────────────────────
-  const analyzeImageContent = async (imagesToAnalyze) => {
-    if (!imagesToAnalyze || imagesToAnalyze.length === 0) return;
-    if (!nlpResult || !nlpResult.category) return;
-
+    setImageAnalysisResult(null);
+    setImageAnalysisLoading(false);
+    if (!form.images.length || !photoText || !category) return;
+    const controller = new AbortController();
     setImageAnalysisLoading(true);
-    try {
-      // Convert first image to file
-      const base64Img = imagesToAnalyze[0];
-      const byteCharacters = atob(base64Img.split(',')[1]);
-      const byteNumbers = new Array(byteCharacters.length);
-      for (let i = 0; i < byteCharacters.length; i++) byteNumbers[i] = byteCharacters.charCodeAt(i);
-      const byteArray = new Uint8Array(byteNumbers);
-      const blob = new Blob([byteArray], { type: 'image/jpeg' });
-
-      console.log('[AutoAnalyzeImage] Sending:', { category: nlpResult.category, blobSize: blob.size, blobType: blob.type });
-
-      const formData = new FormData();
-      formData.append('image', blob, 'complaint-image.jpg');
-      formData.append('category', nlpResult.category);
-      formData.append('description', form.description);
-
-      const token = localStorage.getItem('token');
-      const res = await fetch('/api/image/analyze', {
-        method: 'POST',
-        headers: {
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: formData
-      });
-
-      console.log('[AutoAnalyzeImage] Response status:', res.status);
-      
-      if (!res.ok) {
-        const errorText = await res.text();
-        console.error('[AutoAnalyzeImage] Error response:', errorText);
-        throw new Error(`Server error: ${res.status} - ${errorText}`);
+    Promise.all(form.images.map(async (image, index) => {
+      try {
+        const result = await complaintsAPI.analyzeImage({ image, category, description: photoText }, controller.signal);
+        return { ...result, index };
+      } catch (err) {
+        return { status: 'ERROR', index, error: err.message };
       }
-      
-      const data = await res.json();
-      console.log('[AutoAnalyzeImage] Success:', data);
-      
-      setImageAnalysisResult(data);
-      toast.success('Image analysis complete!');
-    } catch (err) {
-      console.error('[AutoAnalyzeImage] Error:', err);
-      console.log('[AutoAnalyzeImage] Analysis skipped or failed - proceeding with complaint filing');
-    } finally {
+    })).then(results => {
+      if (controller.signal.aborted) return;
+      setImageAnalysisResult(results.find(r => r.status === 'MISMATCH') ||
+        results.find(r => r.status === 'ERROR') || results.find(r => r.status !== 'VERIFIED') || results[0]);
       setImageAnalysisLoading(false);
-    }
-  };
-
-  // ── Image Upload with Auto-Analysis ─────────────────────────────
-  const handleImages = (e) => {
-    const files = Array.from(e.target.files);
-    if (files.length + form.images.length > 5) { toast.error('Max 5 photos allowed'); return; }
-    
-    let filesProcessed = 0;
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = ev => {
-        filesProcessed++;
-        setForm(p => {
-          const updatedForm = { ...p, images: [...p.images, ev.target.result] };
-          // Trigger auto-analysis when first image is loaded
-          if (filesProcessed === 1 && nlpResult && nlpResult.category) {
-            analyzeImageContent(updatedForm.images);
-          }
-          return updatedForm;
-        });
-      };
-      reader.readAsDataURL(file);
     });
+    return () => controller.abort();
+  }, [category, photoText, form.images, retry]);
+
+  const { gettingGPS, getGPS, pin, changeLocation } = useLocationDetection(setForm);
+
+  const handleImages = async e => {
+    const index = replaceIndex.current;
+    replaceIndex.current = null;
+    setReadingPhotos(true);
+    try {
+      const photos = await readPhotos(e.target, form.images.length - (index === null ? 0 : 1));
+      if (photos.length) setForm(prev => ({
+        ...prev, images: [...prev.images.filter((_, i) => i !== index), ...photos]
+      }));
+    } catch (err) { toast.error(err.message); }
+    finally { setReadingPhotos(false); }
   };
 
   // ── Validation ───────────────────────────────────────────────────
   const validateStep = () => {
     if (step === 1) {
       if (!form.description.trim() && !form.audio_transcript.trim()) {
-        toast.error('Please describe the complaint or use voice input'); return false;
+        toast.error(tr("Please describe the complaint or use voice input")); return false;
       }
       if ((form.description + form.audio_transcript).trim().length < 10) {
-        toast.error('Please provide more detail (at least 10 characters)'); return false;
+        toast.error(tr("Please provide more detail (at least 10 characters)")); return false;
       }
-      if (imageAnalysisLoading) {
-        toast('Analyzing image with AI... please wait a moment.', { icon: '⏳' });
+      if (nlpLoading) { toast(tr('Checking complaint...')); return false; }
+      if (preview?.manual_selection && !form.manual_category) { toast.error(tr("Choose a category")); return false; }
+      if (form.images.length && imageAnalysisResult?.status === 'ERROR') {
+        toast.error(imageAnalysisResult.error);
+        return false;
+      }
+      if (readingPhotos || imageAnalysisLoading || (form.images.length && !imageAnalysisResult && (nlpLoading || category))) {
+        toast(tr("Analyzing image with AI... please wait a moment."), { icon: '⏳' });
         return false;
       }
       if (form.images.length > 0 && imageAnalysisResult && imageAnalysisResult.status === 'MISMATCH') {
-        toast.error('Uploaded image does not match your complaint. Please upload a related photo or remove it to proceed.');
+        toast.error(tr("Uploaded image does not match your complaint. Please upload a related photo or remove it to proceed."));
         return false;
       }
     }
     if (step === 2) {
-      if (!form.latitude && !form.state_id) { toast.error('Please use GPS or select your State'); return false; }
-      if (!form.latitude && !form.district_id) { toast.error('Please select your District'); return false; }
+      if (gettingGPS) return false;
+      if (!form.state_id) { toast.error(tr("Please use GPS or select your State")); return false; }
+      if (!form.district_id) { toast.error(tr("Please select your District")); return false; }
     }
     return true;
   };
@@ -582,16 +421,17 @@ export default function FileComplaint() {
     if (isRecording && recognition) recognition.stop();
     setLoading(true);
     try {
-      const res = await complaintsAPI.file(form);
+      const res = await complaintsAPI.file({ ...form, manual_category: preview?.manual_selection ? form.manual_category : undefined });
       const { complaint, auto_detection } = res;
       // Clear draft on success
-      localStorage.removeItem('complaint_draft');
+      localStorage.removeItem('complaint_draft_' + user.id);
       toast.success(
-        `Complaint filed!\nTicket: ${complaint.ticket_number}\nRouted to: ${auto_detection?.department}`,
+        `${tr("Complaint filed!")}\n${tr("Ticket")} ${complaint.ticket_number}\n${tr("Routed to")} ${tr(auto_detection?.department)}`,
         { duration: 5000 }
       );
       navigate(`/complaint/${complaint.id}`);
     } catch (err) {
+      if (err.status === 422) setStep(1);
       toast.error(err.message || 'Failed to file complaint. Please try again.');
     } finally {
       setLoading(false);
@@ -605,8 +445,8 @@ export default function FileComplaint() {
     <div style={{ maxWidth: 720, margin: '0 auto' }}>
       <div className="page-header">
         <div>
-          <h1 className="page-title">File a Complaint</h1>
-          <p className="page-subtitle">Describe your issue — we'll automatically detect the right department</p>
+          <h1 className="page-title">{tr("File a Complaint")}</h1>
+          <p className="page-subtitle">{tr("Describe your issue — we'll automatically detect the right department")}</p>
         </div>
       </div>
 
@@ -616,7 +456,7 @@ export default function FileComplaint() {
         borderRadius: 'var(--radius)', padding: '16px 24px', marginBottom: 20,
         display: 'flex', alignItems: 'center', gap: 0
       }}>
-        {[{ n: 1, label: 'Describe Issue' }, { n: 2, label: 'Location' }, { n: 3, label: 'Submit' }]
+        {[{ n: 1, label: tr("Describe Issue") }, { n: 2, label: tr("Location") }, { n: 3, label: tr("Submit") }]
           .map((s, i, arr) => (
             <React.Fragment key={s.n}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -646,15 +486,15 @@ export default function FileComplaint() {
         {step === 1 && (
           <div>
             <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', fontWeight: 700, marginBottom: 4 }}>
-              Step 1: Describe Your Issue
+              {tr("Step 1: Describe Your Issue")}
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 20 }}>
-              Type or speak your complaint in any language. Our system will automatically identify the department.
+              {tr("Type or speak your complaint in any language. Our system will automatically identify the department.")}
             </p>
 
             {/* Language selector */}
             <div className="form-group">
-              <label className="form-label">Select Your Language</label>
+              <label className="form-label">{tr("Select Your Language")}</label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {Object.entries(LANG_LABELS).map(([code, label]) => (
                   <button key={code} type="button"
@@ -674,7 +514,7 @@ export default function FileComplaint() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Voice Input (Speak your complaint)</label>
+              <label className="form-label">{tr("Voice Input (Speak your complaint)")}</label>
               {voiceSupported ? (
                 <button
                   type="button"
@@ -694,8 +534,8 @@ export default function FileComplaint() {
                     {isRecording ? 'REC' : 'MIC'}
                   </div>
                   <div>
-                    <div>{isRecording ? 'Recording... Tap to stop' : `Speak in ${LANG_LABELS[selectedLang]}`}</div>
-                    {isRecording && <div style={{ fontSize: '0.75rem', opacity: 0.7, fontWeight: 400 }}>Listening for your complaint...</div>}
+                    <div>{isRecording ? tr("Recording... Tap to stop") : `${tr("Speak in")} ${LANG_LABELS[selectedLang]}`}</div>
+                    {isRecording && <div style={{ fontSize: '0.75rem', opacity: 0.7, fontWeight: 400 }}>{tr("Listening for your complaint...")}</div>}
                   </div>
                   {isRecording && (
                     <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
@@ -723,16 +563,16 @@ export default function FileComplaint() {
                     <line x1="12" y1="19" x2="12" y2="23"/>
                     <line x1="8" y1="23" x2="16" y2="23"/>
                   </svg>
-                  Voice input is not supported in your browser. Please use Chrome or Edge, or type your complaint below.
+                  {tr("Voice input is not supported in your browser. Please use Chrome or Edge, or type your complaint below.")}
                 </div>
               )}
-              <p className="form-hint">Works best in Chrome or Edge browser. Supports all Indian languages.</p>
+              <p className="form-hint">{tr("Works best in Chrome or Edge browser. Supports all Indian languages.")}</p>
             </div>
 
             {/* Title */}
             <div className="form-group">
               <div className="form-label-row">
-                <label className="form-label">Complaint Title <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional — auto-generated if blank)</span></label>
+                <label className="form-label">{tr("Complaint Title")} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{tr("(optional — auto-generated if blank)")}</span></label>
                 <SpeakButton
                   text={buildFieldPrompt('complaintTitle', '', LANG_CODES[selectedLang] || 'en-IN')}
                   lang={LANG_CODES[selectedLang] || 'en-IN'}
@@ -742,7 +582,7 @@ export default function FileComplaint() {
               </div>
               <input
                 className="form-control"
-                placeholder="e.g., Road pothole near market, No water supply in colony..."
+                placeholder={tr("e.g., Road pothole near market, No water supply in colony...")}
                 value={form.title}
                 onChange={e => setForm(p => ({ ...p, title: e.target.value }))}
                 maxLength={200}
@@ -753,7 +593,7 @@ export default function FileComplaint() {
             <div className="form-group">
               <div className="form-label-row">
                 <label className="form-label">
-                  Describe the Problem <span className="required">*</span>
+                  {tr("Describe the Problem")} <span className="required">*</span>
                 </label>
                 <SpeakButton
                   text={buildFieldPrompt('describeIssue', '', LANG_CODES[selectedLang] || 'en-IN')}
@@ -764,22 +604,22 @@ export default function FileComplaint() {
               </div>
               <textarea
                 className="form-control"
-                placeholder={`Type your complaint here in ${LANG_LABELS[selectedLang]}...\n\nExample: There is a large pothole on the main road near the railway station. It has been there for 2 weeks and caused 3 accidents already. Please repair urgently.`}
+                placeholder={tr("Type your complaint here") + " (" + LANG_LABELS[selectedLang] + ")"}
                 value={form.description}
                 onChange={e => setForm(p => ({ ...p, description: e.target.value }))}
                 rows={6}
                 style={{ resize: 'vertical' }}
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                <span className="form-hint">More detail = faster resolution. Include location, duration, impact.</span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{form.description.length} chars</span>
+                <span className="form-hint">{tr("More detail = faster resolution. Include location, duration, impact.")}</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{form.description.length} {tr("chars")}</span>
               </div>
               {form.description.trim().length > 0 && (
                 <div className="description-readout-row" style={{ marginTop: 8 }}>
                   <SpeakButton
                     {...buildDescriptionReadout(form.description, LANG_CODES[selectedLang] || 'en-IN')}
                     variant="pill"
-                    label="Hear description"
+                    label={tr("Hear description")}
                   />
                 </div>
               )}
@@ -794,7 +634,7 @@ export default function FileComplaint() {
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                   <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1A1A2E' }}>
-                    AI Auto-Detection
+                    {tr("AI Auto-Detection")}
                   </span>
                   {nlpLoading && <div className="loading-spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />}
                 </div>
@@ -802,47 +642,47 @@ export default function FileComplaint() {
                 {nlpResult && !nlpLoading && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div style={{ background: 'white', borderRadius: 8, padding: '10px 14px', border: '1px solid #E0E3EF' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>Department Routed To</div>
+                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Department Routed To")}</div>
                       <div style={{ fontWeight: 800, fontSize: '0.95rem', color: deptColor }}>
-                        {nlpResult.department}
+                        {tr(nlpResult.department)}
                       </div>
                       <div style={{ fontSize: '0.72rem', color: '#5C6080', marginTop: 4 }}>
-                        {nlpResult.routing_reason}
+                        {tr(nlpResult.routing_reason)}
                       </div>
                     </div>
 
                     <div style={{ background: 'white', borderRadius: 8, padding: '10px 14px', border: '1px solid #E0E3EF' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>Priority & SLA</div>
+                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Priority & SLA")}</div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <span style={{
                           background: priorityColor[nlpResult.priority] + '20',
                           color: priorityColor[nlpResult.priority],
                           borderRadius: 20, padding: '2px 10px', fontSize: '0.75rem', fontWeight: 700
                         }}>
-                          {nlpResult.priority?.toUpperCase()}
+                          {categoryLabel(nlpResult.priority)}
                         </span>
                         <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1A1A2E' }}>
-                          {nlpResult.slaHours}h to resolve
+                          {nlpResult.slaHours}{tr("h to resolve")}
                         </span>
                       </div>
                       <div style={{ fontSize: '0.72rem', color: '#5C6080', marginTop: 4 }}>
-                        SLA calculated based on issue type & urgency
+                        {tr("SLA calculated based on issue type & urgency")}
                       </div>
                     </div>
 
                     <div style={{ background: 'white', borderRadius: 8, padding: '10px 14px', border: '1px solid #E0E3EF' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>Category Detected</div>
+                      <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 2, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Category Detected")}</div>
                       <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                        {nlpResult.category?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                        {categoryLabel(nlpResult.category)}
                       </div>
                       <div style={{ fontSize: '0.72rem', color: '#9EA3B8' }}>
-                        Confidence: {Math.round((nlpResult.confidence || 0) * 100)}%
+                        {tr("Confidence:")} {Math.round((nlpResult.confidence || 0) * 100)}%
                       </div>
                     </div>
 
                     {nlpResult.keywords?.length > 0 && (
                       <div style={{ background: 'white', borderRadius: 8, padding: '10px 14px', border: '1px solid #E0E3EF' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 }}>Keywords</div>
+                        <div style={{ fontSize: '0.7rem', color: '#9EA3B8', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Keywords")}</div>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                           {nlpResult.keywords.slice(0, 5).map(k => (
                             <span key={k} style={{ background: '#E8EAF6', color: '#3949AB', borderRadius: 10, padding: '2px 8px', fontSize: '0.7rem', fontWeight: 600 }}>
@@ -860,7 +700,7 @@ export default function FileComplaint() {
                       text={buildClassificationReadout(nlpResult, LANG_CODES[selectedLang] || 'en-IN')}
                       lang={LANG_CODES[selectedLang] || 'en-IN'}
                       variant="pill"
-                      label="Hear classification"
+                      label={tr("Hear classification")}
                       translate={false}
                     />
                   </div>
@@ -868,23 +708,34 @@ export default function FileComplaint() {
               </div>
             )}
 
+            {preview?.manual_selection && (
+              <label className="form-group">
+                {tr("Select a category for this complaint")}
+                <select className="form-control" value={form.manual_category || ''}
+                  onChange={e => setForm(prev => ({ ...prev, manual_category: e.target.value }))}>
+                  <option value="">{tr("Choose a category")}</option>
+                  {CATEGORIES.map(code => <option key={code} value={code}>{categoryLabel(code)}</option>)}
+                </select>
+              </label>
+            )}
+
             {/* Photo upload */}
             <div className="form-group">
-              <label className="form-label">Add Photos <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional, max 5)</span></label>
+              <label className="form-label">{tr("Add Photos")} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{tr("(optional, max 5)")}</span></label>
               <div
                 className="image-upload-area"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => { replaceIndex.current = null; fileInputRef.current?.click(); }}
                 style={{ padding: 20 }}
               >
-                <div style={{ fontSize: '1.2rem', marginBottom: 6, fontWeight: 700, color: 'var(--text-secondary)' }}>UPLOAD</div>
+                <div style={{ fontSize: '1.2rem', marginBottom: 6, fontWeight: 700, color: 'var(--text-secondary)' }}>{tr("UPLOAD")}</div>
                 <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-                  Click to upload photos of the issue
+                  {tr("Click to upload photos of the issue")}
                 </p>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                  Photos help resolve issues 2x faster
+                  {tr("JPEG, PNG or WebP, up to 5 MB each")}
                 </p>
               </div>
-              <input ref={fileInputRef} type="file" style={{ display: 'none' }} accept="image/*" multiple onChange={handleImages} />
+              <input ref={fileInputRef} type="file" style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" multiple onChange={handleImages} />
               {form.images.length > 0 && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                   {form.images.map((img, i) => (
@@ -894,11 +745,6 @@ export default function FileComplaint() {
                         onClick={() => {
                           const updated = form.images.filter((_, j) => j !== i);
                           setForm(p => ({ ...p, images: updated }));
-                          if (updated.length === 0) {
-                            setImageAnalysisResult(null);
-                          } else {
-                            analyzeImageContent(updated);
-                          }
                         }}
                         style={{
                           position: 'absolute', top: -6, right: -6, width: 20, height: 20,
@@ -920,10 +766,16 @@ export default function FileComplaint() {
                   fontSize: '0.85rem', color: '#1976D2'
                 }}>
                   <div className="loading-spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-                  <span>Analyzing photo with AI Vision...</span>
+                  <span>{tr("Analyzing photo with AI Vision...")}</span>
                 </div>
               )}
 
+              {imageAnalysisResult?.status === 'ERROR' && (
+                <div role="alert">
+                  {imageAnalysisResult.error}
+                  <button type="button" className="btn btn-outline" onClick={() => setRetry(n => n + 1)}>{tr("Retry")}</button>
+                </div>
+              )}
               {/* Image Analysis Results - Mismatch Warning */}
               {imageAnalysisResult && imageAnalysisResult.status === 'MISMATCH' && (
                 <div style={{
@@ -932,33 +784,33 @@ export default function FileComplaint() {
                   border: '2px solid #F44336'
                 }}>
                   <div style={{ fontWeight: 700, marginBottom: 6, fontSize: '0.95rem', color: '#C62828', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>❌</span> Image Does Not Match Your Issue
+                    <span>❌</span> {tr("Image Does Not Match Your Issue (#")}{imageAnalysisResult.index + 1})
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#B71C1C', lineHeight: 1.5, marginBottom: 12 }}>
-                    ⚠️ {imageAnalysisResult.mismatch_details?.analysis_explanation || "The uploaded image does not appear to match the reported issue. Please upload a photo of the actual issue to proceed."}
+                    ⚠️ {tr(imageAnalysisResult.mismatch_details?.analysis_explanation) || tr("The uploaded image does not appear to match the reported issue. Please upload a photo of the actual issue to proceed.")}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => { replaceIndex.current = imageAnalysisResult.index; fileInputRef.current?.click(); }}
                       style={{
                         background: '#C62828', color: 'white', border: 'none',
                         borderRadius: 6, padding: '7px 14px', fontSize: '0.82rem',
                         fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6
                       }}>
-                      🔄 Upload Related Photo
+                      {tr("🔄 Upload Related Photo")}
                     </button>
                     <button type="button"
                       onClick={() => {
-                        setForm(p => ({ ...p, images: [] }));
+                        setForm(p => ({ ...p, images: p.images.filter((_, i) => i !== imageAnalysisResult.index) }));
                         setImageAnalysisResult(null);
-                        toast.success('Mismatched photo removed');
+                        toast.success(tr("Mismatched photo removed"));
                       }}
                       style={{
                         background: 'white', color: '#C62828', border: '1px solid #C62828',
                         borderRadius: 6, padding: '7px 14px', fontSize: '0.82rem',
                         fontWeight: 700, cursor: 'pointer'
                       }}>
-                      🗑️ Remove Photo & Proceed
+                      {tr("🗑️ Remove Photo & Proceed")}
                     </button>
                   </div>
                 </div>
@@ -972,10 +824,10 @@ export default function FileComplaint() {
                   border: '2px solid #4CAF50'
                 }}>
                   <div style={{ fontWeight: 700, marginBottom: 6, fontSize: '0.95rem', color: '#2E7D32', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>✅</span> Image Verified
+                    <span>✅</span> {tr("Image Verified")}
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#1B5E20', lineHeight: 1.5 }}>
-                    Image matches your complaint description
+                    {tr("Image matches your complaint description")}
                   </div>
                 </div>
               )}
@@ -990,14 +842,14 @@ export default function FileComplaint() {
                 }}>
                   <span style={{ fontSize: '1.1rem' }}>📷</span>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary, #555)' }}>
-                    <strong>Photo attached.</strong> Will be reviewed by the assigned officer.
+                    <strong>{tr("Photo attached.")}</strong> {tr("Will be reviewed by the assigned officer.")}
                   </div>
                 </div>
               )}
             </div>
 
             <button type="button" className="btn btn-primary w-full btn-lg" onClick={() => validateStep() && setStep(2)}>
-              Next: Add Location
+              {tr("Next: Add Location")}
             </button>
           </div>
         )}
@@ -1006,14 +858,14 @@ export default function FileComplaint() {
         {step === 2 && (
           <div>
             <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', fontWeight: 700, marginBottom: 4 }}>
-              Step 2: Where is the Problem?
+              {tr("Step 2: Where is the Problem?")}
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: 16 }}>
-              Search your area, drag the pin on the map, or use GPS to pinpoint the exact location
+              {tr("Search your area, drag the pin on the map, or use GPS to pinpoint the exact location")}
             </p>
 
             {/* Interactive Map & Locality Search */}
-            <InteractiveLocationPicker form={form} setForm={setForm} />
+            <InteractiveLocationPicker form={form} pin={pin} />
 
             {/* GPS Button */}
             <button type="button" className="btn w-full" onClick={getGPS} disabled={gettingGPS}
@@ -1026,56 +878,56 @@ export default function FileComplaint() {
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10
               }}>
               {gettingGPS
-                ? <><div className="loading-spinner" style={{ width: 18, height: 18, borderWidth: 2, borderTopColor: 'white' }} /> Getting your location...</>
+                ? <><div className="loading-spinner" style={{ width: 18, height: 18, borderWidth: 2, borderTopColor: 'white' }} /> {tr("Getting your location...")}</>
                 : form.latitude
-                  ? `📍 GPS Coordinates Locked: ${parseFloat(form.latitude).toFixed(4)}, ${parseFloat(form.longitude).toFixed(4)}`
-                  : '🎯 Use My Current GPS Device Location'
+                  ? `📍 ${tr("GPS coordinates")} ${parseFloat(form.latitude).toFixed(4)}, ${parseFloat(form.longitude).toFixed(4)}`
+                  : tr("🎯 Use My Current GPS Device Location")
               }
             </button>
 
             {form.latitude && (
               <div style={{ background: '#E8F5E9', border: '1px solid #A5D6A7', borderRadius: 'var(--radius)', padding: '10px 14px', marginBottom: 16, fontSize: '0.85rem', color: '#2E7D32', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
-                  <strong>Location pinned.</strong> {form.address && <span>{form.address}</span>}
+                  <strong>{tr("Location pinned.")}</strong> {form.address && <span>{form.address}</span>}
                 </div>
-                <button type="button" onClick={() => setForm(p => ({ ...p, latitude: '', longitude: '' }))}
+                <button type="button" onClick={() => changeLocation({ latitude: '', longitude: '' })}
                   style={{ background: 'none', border: 'none', color: '#C62828', cursor: 'pointer', fontSize: '0.8rem', padding: '2px 6px', fontWeight: 600 }}>
-                  ✕ Reset Pin
+                  {tr("✕ Reset Pin")}
                 </button>
               </div>
             )}
 
             <div style={{ textAlign: 'center', margin: '8px 0 16px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              — Verify or adjust administrative zone dropdowns below —
+              {tr("— Verify or adjust administrative zone dropdowns below —")}
             </div>
 
             {/* Location hierarchy */}
-            <LocationSelector value={form} onChange={vals => setForm(p => ({ ...p, ...vals }))} required />
+            <LocationSelector value={form} onChange={changeLocation} required />
 
             <div className="form-group">
-              <label className="form-label">Full Address</label>
+              <label className="form-label">{tr("Full Address")}</label>
               <textarea className="form-control" rows={2}
-                placeholder="House No, Street Name, Area, Colony..."
-                value={form.address} onChange={e => setForm(p => ({ ...p, address: e.target.value }))} />
+                placeholder={tr("House No, Street Name, Area, Colony...")}
+                value={form.address} onChange={e => changeLocation({ address: e.target.value })} />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div className="form-group">
-                <label className="form-label">Nearby Landmark</label>
-                <input className="form-control" placeholder="Near school, temple, market..."
-                  value={form.landmark} onChange={e => setForm(p => ({ ...p, landmark: e.target.value }))} />
+                <label className="form-label">{tr("Nearby Landmark")}</label>
+                <input className="form-control" placeholder={tr("Near school, temple, market...")}
+                  value={form.landmark} onChange={e => changeLocation({ landmark: e.target.value })} />
               </div>
               <div className="form-group">
-                <label className="form-label">Pincode</label>
-                <input className="form-control" placeholder="6-digit pincode" maxLength="6"
-                  value={form.pincode} onChange={e => setForm(p => ({ ...p, pincode: e.target.value }))} />
+                <label className="form-label">{tr("Pincode")}</label>
+                <input className="form-control" placeholder={tr("6-digit pincode")} maxLength="6"
+                  value={form.pincode} onChange={e => changeLocation({ pincode: e.target.value })} />
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 10 }}>
-              <button type="button" className="btn btn-ghost w-full" onClick={() => setStep(1)}>Back</button>
+              <button type="button" className="btn btn-ghost w-full" onClick={() => setStep(1)}>{tr("Back")}</button>
               <button type="button" className="btn btn-primary w-full btn-lg" onClick={() => validateStep() && setStep(3)}>
-                Next: Review & Submit
+                {tr("Next: Review & Submit")}
               </button>
             </div>
           </div>
@@ -1085,39 +937,39 @@ export default function FileComplaint() {
         {step === 3 && (
           <form onSubmit={handleSubmit}>
             <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', fontWeight: 700, marginBottom: 20 }}>
-              Step 3: Review & Submit
+              {tr("Step 3: Review & Submit")}
             </h2>
 
             {/* Summary */}
             <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 16, marginBottom: 20 }}>
-              <h3 style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 12, color: 'var(--text-secondary)' }}>Complaint Summary</h3>
+              <h3 style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 12, color: 'var(--text-secondary)' }}>{tr("Complaint Summary")}</h3>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.875rem' }}>
-                {form.title && <div><strong>Title:</strong> {form.title}</div>}
-                <div><strong>Description:</strong> {(form.description || form.audio_transcript || '').substring(0, 120)}...</div>
-                {form.address && <div><strong>Address:</strong> {form.address}</div>}
+                {form.title && <div><strong>{tr("Title:")}</strong> {form.title}</div>}
+                <div><strong>{tr("Description:")}</strong> {(form.description || form.audio_transcript || '').substring(0, 120)}...</div>
+                {form.address && <div><strong>{tr("Address:")}</strong> {form.address}</div>}
                 {nlpResult && (
                   <>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                       <span style={{ background: deptColor + '15', color: deptColor, borderRadius: 6, padding: '3px 10px', fontSize: '0.78rem', fontWeight: 700 }}>
-                        {nlpResult.department}
+                        {tr(nlpResult.department)}
                       </span>
                       <span style={{ background: priorityColor[nlpResult.priority] + '15', color: priorityColor[nlpResult.priority], borderRadius: 6, padding: '3px 10px', fontSize: '0.78rem', fontWeight: 700 }}>
-                        {nlpResult.priority?.toUpperCase()} PRIORITY
+                        {categoryLabel(nlpResult.priority)} {tr("PRIORITY")}
                       </span>
                       <span style={{ background: '#E8EAF6', color: '#3949AB', borderRadius: 6, padding: '3px 10px', fontSize: '0.78rem', fontWeight: 700 }}>
-                        SLA: {nlpResult.slaHours}h
+                        {tr("SLA:")} {nlpResult.slaHours}h
                       </span>
                     </div>
                   </>
                 )}
-                {form.images.length > 0 && <div>{form.images.length} photo(s) attached</div>}
+                {form.images.length > 0 && <div>{form.images.length} {tr("photo(s) attached")}</div>}
               </div>
             </div>
 
             {/* Visibility options */}
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'block', fontWeight: 600, fontSize: '0.875rem', marginBottom: 10 }}>
-                Identity Preference
+                {tr("Identity Preference")}
               </label>
               <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1126,16 +978,16 @@ export default function FileComplaint() {
               }}>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
-                    {form.is_anonymous ? 'Filing Anonymously' : 'Filing as Yourself'}
+                    {form.is_anonymous ? tr("Filing Anonymously") : tr("Filing as Yourself")}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
                     {form.is_anonymous
-                      ? 'Your name will show as "Anonymous" on the public feed'
-                      : 'Your name will be visible on the public feed'}
+                      ? tr("Your name will show as \"Anonymous\" on the public feed")
+                      : tr("Your name will be visible on the public feed")}
                   </div>
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Anonymous</span>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{tr("Anonymous")}</span>
                   <div
                     onClick={() => setForm(p => ({ ...p, is_anonymous: !p.is_anonymous }))}
                     style={{
@@ -1162,9 +1014,9 @@ export default function FileComplaint() {
                     onChange={e => setForm(p => ({ ...p, is_public: e.target.checked }))}
                     style={{ width: 18, height: 18, marginTop: 2, accentColor: 'var(--primary)' }} />
                   <div>
-                    <div style={{ fontWeight: 600 }}>Show on public feed</div>
+                    <div style={{ fontWeight: 600 }}>{tr("Show on public feed")}</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                      Other citizens can see, upvote and support your complaint — helps escalate faster
+                      {tr("Other citizens can see, upvote and support your complaint — helps escalate faster")}
                     </div>
                   </div>
                 </label>
@@ -1172,15 +1024,15 @@ export default function FileComplaint() {
             </div>
 
             <div style={{ background: '#E3F2FD', border: '1px solid #90CAF9', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: '0.82rem', color: '#0277BD' }}>
-              Note: By submitting you confirm this information is accurate. Filing false complaints may result in account suspension.
+              {tr("Note: By submitting you confirm this information is accurate. Filing false complaints may result in account suspension.")}
             </div>
 
             <div style={{ display: 'flex', gap: 10 }}>
-              <button type="button" className="btn btn-ghost w-full" onClick={() => setStep(2)}>Back</button>
+              <button type="button" className="btn btn-ghost w-full" onClick={() => setStep(2)}>{tr("Back")}</button>
               <button type="submit" className="btn btn-primary w-full btn-lg" disabled={loading}>
                 {loading
-                  ? <><div className="loading-spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> Submitting...</>
-                  : 'Submit Complaint'
+                  ? <><div className="loading-spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> {tr("Submitting...")}</>
+                  : tr("Submit Complaint")
                 }
               </button>
             </div>

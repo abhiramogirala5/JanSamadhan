@@ -79,12 +79,12 @@ notificationStore.initialize()
     console.error('[Notifications] SQLite initialization failed:', err.message);
   })
   .finally(() => {
-    app.listen(PORT, () => {
+    app.listen(PORT, process.env.HOST || undefined, () => {
       console.log('\n╔══════════════════════════════════════╗');
       console.log(`║  🏛️  JanSamadhan API — Port ${PORT}      ║`);
       console.log(`║  ENV: ${(process.env.NODE_ENV||'development').padEnd(29)}║`);
       console.log('╚══════════════════════════════════════╝\n');
-      startScheduler();
+      if (process.env.ENABLE_ESCALATION_SCHEDULER !== 'false') startScheduler();
     });
   });
 

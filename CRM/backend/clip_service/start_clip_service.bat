@@ -21,6 +21,8 @@ pip install -r requirements.txt --quiet
 REM Start the service (default port 5001)
 echo.
 echo Starting CLIP service on port 5001...
-echo First run will download the CLIP model (~350 MB). Please wait.
+if not defined CLIP_MODEL_PATH if exist "..\..\tmp\clip\model.safetensors" set "CLIP_MODEL_PATH=%~dp0..\..\tmp\clip"
+if not defined CLIP_MODEL_PATH echo First run will download the CLIP model. Please wait.
+set "PYTHONUTF8=1"
 echo.
 python clip_service.py

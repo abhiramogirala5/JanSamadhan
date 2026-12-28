@@ -1,4 +1,5 @@
 'use strict';
+const withDepartments = require('./userDepartments');
 const { supabase } = require('../config/supabase');
 const notificationService = require('./notificationService');
 
@@ -35,7 +36,6 @@ const addCitizenPoints = async (userId, pts) => {
     const newPts = (u.points||0)+pts;
     const badge  = getBadge(newPts, CITIZEN_BADGES);
     await supabase.from('users').update({ points:newPts, badge_level:badge.level }).eq('id',userId);
-    await supabase.from('citizen_leaderboard').upsert({ user_id:userId, points:newPts, badge:badge.level, updated_at:new Date().toISOString() },{ onConflict:'user_id' });
     if (badge.level !== u.badge_level) {
       await notificationService.notifyBadgeUnlocked(userId, badge.level, false);
     }
@@ -50,13 +50,6 @@ const addOfficerPoints = async (officerId, deptId, priority, withinSLA) => {
     const newPts = (u.govt_points||0)+pts;
     const badge  = getBadge(newPts, GOVT_BADGES);
     await supabase.from('users').update({ govt_points:newPts, govt_badge:badge.level, complaints_resolved:(u.complaints_resolved||0)+1 }).eq('id',officerId);
-    // Update dept performance
-    const now = new Date();
-    await supabase.from('dept_performance').upsert({
-      department_id:deptId, period_month:now.getMonth()+1, period_year:now.getFullYear(),
-      complaints_resolved: supabase.rpc ? 1 : 1, // simplified upsert
-      points_earned: pts
-    },{ onConflict:'department_id,period_month,period_year' });
     if (badge.level !== u.govt_badge) {
       await notificationService.notifyBadgeUnlocked(officerId, badge.level, true);
     }
@@ -64,28 +57,45 @@ const addOfficerPoints = async (officerId, deptId, priority, withinSLA) => {
 };
 
 const getCitizenLeaderboard = async (limit=20) => {
-  const { data } = await supabase.from('citizen_leaderboard')
-    .select('user_id,points,badge,total_complaints,users!user_id(full_name,avatar_url)')
-    .order('points',{ascending:false}).limit(limit);
-  return data||[];
+  const { data, error } = await supabase.from('users')
+    .select('id,points,badge_level,full_name,avatar_url')
+    .eq('role','citizen').eq('is_active',true).order('points',{ascending:false}).limit(limit);
+  if (error) throw error;
+  return data.map(({id,points,badge_level,full_name,avatar_url}) => ({
+    user_id:id, points, badge:badge_level, users:{ full_name, avatar_url }
+  }));
 };
 
-const getDeptLeaderboard = async (limit=20) => {
+// The deployed schema has no department performance table. Aggregate this month's resolutions.
+const getDeptLeaderboard = async (limit=20, stateId) => {
   const now = new Date();
-  const { data } = await supabase.from('dept_performance')
-    .select('department_id,points_earned,complaints_resolved,period_month,period_year,departments!department_id(name,code)')
-    .eq('period_month',now.getMonth()+1).eq('period_year',now.getFullYear())
-    .order('points_earned',{ascending:false}).limit(limit);
-  return data||[];
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  let query = supabase.from('complaints')
+    .select('department_id,priority,sla_breached,departments:department_id(name,code)')
+    .eq('status','resolved').gte('updated_at', start.toISOString());
+  if (stateId) query = query.eq('state_id', stateId);
+  const { data, error } = await query;
+  if (error) throw error;
+  const totals = new Map();
+  for (const {department_id,departments,priority,sla_breached} of data) {
+    if (!department_id) continue;
+    const row = totals.get(department_id) || { department_id, departments, complaints_resolved:0, points_earned:0 };
+    row.complaints_resolved++;
+    row.points_earned += (PRIORITY_PTS[priority] || 10) + (sla_breached ? 0 : 10);
+    totals.set(department_id, row);
+  }
+  return [...totals.values()].sort((a,b) => b.points_earned - a.points_earned).slice(0, limit);
 };
 
-const getOfficerLeaderboard = async (deptId, limit=20) => {
+const getOfficerLeaderboard = async (deptId, limit=20, stateId) => {
   let q = supabase.from('users')
-    .select('id,full_name,govt_points,govt_badge,complaints_resolved,department_id,departments!department_id(name)')
+    .select('id,full_name,govt_points,govt_badge,complaints_resolved,department_id')
     .eq('role','officer').order('govt_points',{ascending:false}).limit(limit);
+  if (stateId) q = q.eq('state_id',stateId);
   if (deptId) q = q.eq('department_id',deptId);
-  const { data } = await q;
-  return data||[];
+  const { data, error } = await q;
+  if (error) throw error;
+  return withDepartments(data || []);
 };
 
 module.exports = { POINTS, addCitizenPoints, addOfficerPoints, getCitizenLeaderboard, getDeptLeaderboard, getOfficerLeaderboard, CITIZEN_BADGES, GOVT_BADGES };

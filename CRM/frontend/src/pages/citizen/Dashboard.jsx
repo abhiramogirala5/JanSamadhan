@@ -1,3 +1,4 @@
+import { tr } from '../../translate';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { complaintsAPI } from '../../services/api';
@@ -65,7 +66,7 @@ export default function CitizenDashboard() {
       <div className="mobile-only mobile-dashboard">
         <div className="dash-greeting">
           <div style={{ fontSize: '0.72rem', opacity: 0.7, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            {badge.label}
+            {tr(badge.label)}
           </div>
           <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', fontWeight: 800, marginBottom: 10 }}>
             {t('dashboard.welcome', 'Welcome')}, {user?.full_name?.split(' ')[0]}
@@ -80,7 +81,7 @@ export default function CitizenDashboard() {
             {badge.next && (
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '0.68rem', opacity: 0.75, marginBottom: 3 }}>
-                  {t('dashboard.progress_to', 'Next')}: {badge.next}
+                  {t('dashboard.progress_to', 'Next')}: {tr(badge.next)}
                 </div>
                 <div style={{ height: 5, background: 'rgba(255,255,255,0.2)', borderRadius: 3 }}>
                   <div style={{ height: '100%', width: `${progress}%`, background: '#FFD54F', borderRadius: 3 }} />
@@ -181,11 +182,11 @@ export default function CitizenDashboard() {
           </div>
           <div style={{ flex: 1, minWidth: 200 }}>
             <div style={{ fontSize: '0.8rem', opacity: 0.75, marginBottom: 2, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{t('dashboard.badge_level', 'Your Badge Level')}</div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800 }}>{badge.label}</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800 }}>{tr(badge.label)}</div>
             {badge.next && (
               <div style={{ marginTop: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', opacity: 0.8, marginBottom: 4 }}>
-                  <span>{t('dashboard.progress_to', 'Progress to')} {badge.next}</span>
+                  <span>{t('dashboard.progress_to', 'Progress to')} {tr(badge.next)}</span>
                   <span>{user?.points || 0} / {badge.nextPts} {t('dashboard.pts', 'pts')}</span>
                 </div>
                 <div style={{ height: 6, background: 'rgba(255,255,255,0.2)', borderRadius: 3 }}>

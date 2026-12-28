@@ -1,3 +1,4 @@
+import { tr, useLocale } from '../../translate';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../../components/common/Navbar';
@@ -46,9 +47,10 @@ const STATS = [
 ];
 
 export default function Landing() {
+  useLocale();
   const { user } = useAuthStore();
   const isLoggedIn = !!user;
-  const dashboardPath = ['admin', 'super_admin'].includes(user?.role) ? '/admin' : ['officer'].includes(user?.role) ? '/officer' : '/dashboard';
+  const dashboardPath = ['admin', 'super_admin'].includes(user?.role) ? '/admin/dashboard' : ['officer'].includes(user?.role) ? '/officer/dashboard' : '/dashboard';
 
   return (
     <div>
@@ -70,29 +72,28 @@ export default function Landing() {
 
             <h1 className="hero-title">
               <span className="highlight">जन समाधान</span>
-              <br />Smart Citizen Grievance Portal
+              <br />{tr("Smart Citizen Grievance Portal")}
             </h1>
             <p className="hero-subtitle">
-              Report civic issues, track resolutions, and hold local government accountable.
-              From Gram Panchayat to State — every complaint reaches the right authority.
+              {tr("Report civic issues, track resolutions, and hold local government accountable. From Gram Panchayat to State — every complaint reaches the right authority.")}
             </p>
             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               {isLoggedIn ? (
                 <>
                   <Link to={dashboardPath} className="btn btn-primary btn-lg" style={{ fontSize: '1.1rem', padding: '14px 36px', boxShadow: '0 4px 20px rgba(0,0,0,0.3)', animation: 'pulse 2s infinite' }}>
-                    🏠 Go to Dashboard
+                    {tr("🏠 Go to Dashboard")}
                   </Link>
                   <Link to="/feed" className="btn" style={{ background: 'rgba(255,255,255,0.2)', color: 'white', border: '2px solid rgba(255,255,255,0.5)' }}>
-                    View Public Feed
+                    {tr("View Public Feed")}
                   </Link>
                 </>
               ) : (
                 <>
                   <Link to="/register" className="btn btn-primary btn-lg">
-                    Register as Citizen
+                    {tr("Register as Citizen")}
                   </Link>
                   <Link to="/feed" className="btn" style={{ background: 'rgba(255,255,255,0.2)', color: 'white', border: '2px solid rgba(255,255,255,0.5)' }}>
-                    View Public Feed
+                    {tr("View Public Feed")}
                   </Link>
                 </>
               )}
@@ -106,7 +107,7 @@ export default function Landing() {
             {STATS.map(s => (
               <div key={s.label} style={{ textAlign: 'center', color: 'white' }}>
                 <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', fontWeight: 800 }}>{s.value}</div>
-                <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>{s.label}</div>
+                <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>{tr(s.label)}</div>
               </div>
             ))}
           </div>
@@ -115,14 +116,14 @@ export default function Landing() {
         {/* Features */}
         <div style={{ padding: '60px 24px', maxWidth: 1100, margin: '0 auto' }}>
           <h2 style={{ textAlign: 'center', fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800, marginBottom: 8, color: 'var(--text-primary)' }}>
-            Powerful Features for Citizens & Government
+            {tr("Powerful Features for Citizens & Government")}
           </h2>
           <p style={{ textAlign: 'center', color: 'var(--text-muted)', marginBottom: 40 }}>
-            Bridging the gap between citizens and government departments
+            {tr("Bridging the gap between citizens and government departments")}
           </p>
           <div className="grid-4" style={{ gap: 20 }}>
             {FEATURES.map(f => (
-              <div key={f.title} style={{
+              <div key={tr(f.title)} style={{
                 background: 'var(--surface)', borderRadius: 'var(--radius)',
                 padding: 20, border: '1px solid var(--border)', boxShadow: 'var(--shadow)',
                 textAlign: 'center', transition: 'all 0.2s'
@@ -131,8 +132,8 @@ export default function Landing() {
                 onMouseOut={e => e.currentTarget.style.transform = 'translateY(0)'}
               >
                 <div style={{ fontSize: '2rem', marginBottom: 10 }}>{f.icon}</div>
-                <h3 style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 6, color: 'var(--text-primary)' }}>{f.title}</h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{f.desc}</p>
+                <h3 style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: 6, color: 'var(--text-primary)' }}>{tr(f.title)}</h3>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{tr(f.desc)}</p>
               </div>
             ))}
           </div>
@@ -141,21 +142,21 @@ export default function Landing() {
         {/* Location hierarchy visual */}
         <div style={{ background: 'var(--secondary)', padding: '50px 24px', color: 'white', textAlign: 'center' }}>
           <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', marginBottom: 8 }}>
-            Complaint Hierarchy Coverage
+            {tr("Complaint Hierarchy Coverage")}
           </h2>
           <p style={{ opacity: 0.8, marginBottom: 32, fontSize: '0.9rem' }}>
-            Your complaint reaches the exact authority responsible for your area
+            {tr("Your complaint reaches the exact authority responsible for your area")}
           </p>
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
             {[
-              { label: 'Country', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z' },
-              { label: 'State', icon: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z' },
-              { label: 'District', icon: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3z' },
-              { label: 'Corporation', icon: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z' },
-              { label: 'Municipality', icon: 'M12 3L2 12h3v8h6v-5h2v5h6v-8h3L12 3z' },
-              { label: 'Taluka', icon: 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z' },
-              { label: 'Mandal', icon: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z' },
-              { label: 'Gram Panchayat', icon: 'M17 8C8 10 5.9 16.17 3.82 21H6c.54-1.35 1.07-2.7 2-4 2.63 2.67 4.26 4 9 4 2.05 0 3.8-.84 5.1-2.19.12-.13.23-.26.34-.4.38-.47.7-.98.95-1.51.01-.02.01-.04.02-.06.27-.6.42-1.24.46-1.89.23.02.47.05.73.05 2.21 0 4-1.79 4-4s-1.79-4-4-4H17z' },
+              { label: tr("Country"), icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z' },
+              { label: tr("State"), icon: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z' },
+              { label: tr("District"), icon: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3z' },
+              { label: tr("Corporation"), icon: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z' },
+              { label: tr("Municipality"), icon: 'M12 3L2 12h3v8h6v-5h2v5h6v-8h3L12 3z' },
+              { label: tr("Taluka"), icon: 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z' },
+              { label: tr("Mandal"), icon: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z' },
+              { label: tr("Gram Panchayat"), icon: 'M17 8C8 10 5.9 16.17 3.82 21H6c.54-1.35 1.07-2.7 2-4 2.63 2.67 4.26 4 9 4 2.05 0 3.8-.84 5.1-2.19.12-.13.23-.26.34-.4.38-.47.7-.98.95-1.51.01-.02.01-.04.02-.06.27-.6.42-1.24.46-1.89.23.02.47.05.73.05 2.21 0 4-1.79 4-4s-1.79-4-4-4H17z' },
             ].map((level, i, arr) => (
               <React.Fragment key={level.label}>
                 <div style={{
@@ -178,17 +179,17 @@ export default function Landing() {
         {/* CTA */}
         <div style={{ padding: '60px 24px', textAlign: 'center', background: 'var(--primary-light)' }}>
           <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800, marginBottom: 8 }}>
-            Ready to Make Your Voice Heard?
+            {tr("Ready to Make Your Voice Heard?")}
           </h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: 24 }}>
-            Join thousands of active citizens making their communities better
+            {tr("Join thousands of active citizens making their communities better")}
           </p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
             <Link to="/register" className="btn btn-primary btn-lg">
-              Register as Citizen
+              {tr("Register as Citizen")}
             </Link>
             <Link to="/login" className="btn btn-outline btn-lg">
-              Login to Your Account
+              {tr("Login to Your Account")}
             </Link>
           </div>
         </div>
@@ -200,22 +201,22 @@ export default function Landing() {
               <div>
                 <h3 style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>JanSamadhan</h3>
                 <p style={{ fontSize: '0.82rem', opacity: 0.6, lineHeight: 1.8, margin: 0 }}>
-                  A citizen grievance redressal portal by the Government of India.
+                  {tr("A citizen grievance redressal portal by the Government of India.")}
                 </p>
                 <p style={{ fontSize: '0.75rem', opacity: 0.5, lineHeight: 1.6, marginTop: 8 }}>
-                  Powered by NIC (National Informatics Centre)<br />
-                  Ministry of Electronics &amp; IT, Govt. of India
+                  {tr("Powered by NIC (National Informatics Centre)")}<br />
+                  {tr("Ministry of Electronics & IT, Govt. of India")}
                 </p>
               </div>
               <div>
-                <h3 style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>Quick Links</h3>
+                <h3 style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Quick Links")}</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {[
-                    { to: '/about', label: 'About Us' },
-                    { to: '/privacy', label: 'Privacy Policy' },
-                    { to: '/terms', label: 'Terms of Use' },
-                    { to: '/feed', label: 'Public Feed' },
-                    { to: '/map', label: 'Hotspot Map' },
+                    { to: '/about', label: tr("About Us") },
+                    { to: '/privacy', label: tr("Privacy Policy") },
+                    { to: '/terms', label: tr("Terms of Use") },
+                    { to: '/feed', label: tr("Public Feed") },
+                    { to: '/map', label: tr("Hotspot Map") },
                   ].map(link => (
                     <Link key={link.to} to={link.to} style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem', textDecoration: 'none' }}>
                       {link.label}
@@ -224,17 +225,17 @@ export default function Landing() {
                 </div>
               </div>
               <div>
-                <h3 style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>Contact</h3>
+                <h3 style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 1 }}>{tr("Contact")}</h3>
                 <p style={{ fontSize: '0.82rem', opacity: 0.6, lineHeight: 1.9, margin: 0 }}>
-                  Helpline: 1800-XXX-XXXX (Toll Free)<br />
-                  Email: support@jansamadhan.gov.in<br />
-                  Mon–Sat, 9 AM – 6 PM IST
+                  {tr("Helpline: 1800-XXX-XXXX (Toll Free)")}<br />
+                  {tr("Email: support@jansamadhan.gov.in")}<br />
+                  {tr("Mon–Sat, 9 AM – 6 PM IST")}
                 </p>
               </div>
             </div>
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 20, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: '0.75rem', opacity: 0.5 }}>
-              <span>© 2026 Government of India. All rights reserved.</span>
-              <span>Last Updated: March 2026 | v1.0.0 | <Link to="/about" style={{ color: 'rgba(255,255,255,0.7)' }}>Accessibility Statement</Link></span>
+              <span>{tr("© 2026 Government of India. All rights reserved.")}</span>
+              <span>{tr("Last Updated: March 2026 | v1.0.0 |")} <Link to="/about" style={{ color: 'rgba(255,255,255,0.7)' }}>{tr("Accessibility Statement")}</Link></span>
             </div>
           </div>
         </footer>

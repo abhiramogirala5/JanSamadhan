@@ -1,3 +1,4 @@
+import { categoryLabel, tr } from '../../translate';
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { complaintsAPI } from '../../services/api';
@@ -6,7 +7,7 @@ import { FeedCard } from '../../components/common/FeedCard';
 import { useTranslation } from 'react-i18next';
 
 const STATUSES = ['', 'pending', 'assigned', 'in_progress', 'resolved', 'rejected', 'escalated'];
-const CATEGORIES = ['', 'roads', 'water_supply', 'electricity', 'waste_management', 'drainage', 'infrastructure', 'parks', 'health', 'education', 'public_services', 'other'];
+import { CATEGORIES } from '../../languages';
 
 export default function MyComplaints() {
   const { t } = useTranslation();
@@ -64,11 +65,11 @@ export default function MyComplaints() {
     e.preventDefault();
     if (!selectedComplaint) return;
     if (!deleteForm.reason_code) {
-      toast.error('Please select a deletion reason');
+      toast.error(tr("Please select a deletion reason"));
       return;
     }
     if (deleteForm.reason_code === 'other' && !deleteForm.reason_text.trim()) {
-      toast.error('Please provide details for "Other reason"');
+      toast.error(tr("Please provide details for \"Other reason\""));
       return;
     }
 
@@ -78,7 +79,7 @@ export default function MyComplaints() {
         reason_code: deleteForm.reason_code,
         reason_text: deleteForm.reason_text
       });
-      toast.success('Complaint deleted successfully');
+      toast.success(tr("Complaint deleted successfully"));
       setShowDeleteModal(false);
       setSelectedComplaint(null);
       load();
@@ -142,13 +143,13 @@ export default function MyComplaints() {
         <select className="form-control" value={filters.status} onChange={e => setFilter('status', e.target.value)}>
           <option value="">{t('my_complaints.all_statuses', 'All Statuses')}</option>
           {STATUSES.filter(Boolean).map(s => (
-            <option key={s} value={s}>{s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>
+            <option key={s} value={s}>{categoryLabel(s)}</option>
           ))}
         </select>
         <select className="form-control" value={filters.category} onChange={e => setFilter('category', e.target.value)}>
           <option value="">{t('my_complaints.all_categories', 'All Categories')}</option>
           {CATEGORIES.filter(Boolean).map(c => (
-            <option key={c} value={c}>{c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())}</option>
+            <option key={c} value={c}>{categoryLabel(c)}</option>
           ))}
         </select>
         <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: '', category: '', search: '', page: 1 })}>
@@ -165,12 +166,12 @@ export default function MyComplaints() {
             value={filters.search}
             onChange={e => setFilter('search', e.target.value)}
             style={{ flex: 1, fontSize: '0.85rem', padding: '8px 12px' }}
-            aria-label="Search complaints"
+            aria-label={tr("Search complaints")}
           />
           <button
             onClick={() => setFiltersOpen(v => !v)}
             aria-expanded={filtersOpen}
-            aria-label="Toggle filters"
+            aria-label={tr("Toggle filters")}
             style={{
               flexShrink: 0, height: 40, width: 40,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -201,16 +202,16 @@ export default function MyComplaints() {
             background: 'var(--surface)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
           }}>
-            <select className="form-control" value={filters.status} onChange={e => setFilter('status', e.target.value)} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label="Filter by status">
+            <select className="form-control" value={filters.status} onChange={e => setFilter('status', e.target.value)} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label={tr("Filter by status")}>
               <option value="">{t('my_complaints.all_statuses', 'All Statuses')}</option>
               {STATUSES.filter(Boolean).map(s => (
-                <option key={s} value={s}>{s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>
+                <option key={s} value={s}>{categoryLabel(s)}</option>
               ))}
             </select>
-            <select className="form-control" value={filters.category} onChange={e => setFilter('category', e.target.value)} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label="Filter by category">
+            <select className="form-control" value={filters.category} onChange={e => setFilter('category', e.target.value)} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label={tr("Filter by category")}>
               <option value="">{t('my_complaints.all_categories', 'All Categories')}</option>
               {CATEGORIES.filter(Boolean).map(c => (
-                <option key={c} value={c}>{c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())}</option>
+                <option key={c} value={c}>{categoryLabel(c)}</option>
               ))}
             </select>
             <button
@@ -287,41 +288,41 @@ export default function MyComplaints() {
       <Modal
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
-        title="Delete Complaint"
+        title={tr("Delete Complaint")}
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setShowDeleteModal(false)} disabled={deleting}>Cancel</button>
+            <button className="btn btn-ghost" onClick={() => setShowDeleteModal(false)} disabled={deleting}>{tr("Cancel")}</button>
             <button className="btn btn-danger" onClick={handleDeleteComplaint} disabled={deleting}>
-              {deleting ? 'Deleting...' : 'Delete Complaint'}
+              {deleting ? tr('Deleting...') : tr('Delete Complaint')}
             </button>
           </>
         }
       >
         <form onSubmit={handleDeleteComplaint}>
           <p style={{ color: 'var(--text-secondary)', marginBottom: 12, fontSize: '0.9rem' }}>
-            {selectedComplaint ? `Why are you deleting complaint #${selectedComplaint.ticket_number}?` : 'Please select a reason.'}
+            {selectedComplaint ? `Why are you deleting complaint #${selectedComplaint.ticket_number}?` : tr("Please select a reason.")}
           </p>
           <div className="form-group">
-            <label className="form-label">Reason <span className="required">*</span></label>
+            <label className="form-label">{tr("Reason")} <span className="required">*</span></label>
             <select
               className="form-control"
               value={deleteForm.reason_code}
               onChange={e => setDeleteForm(prev => ({ ...prev, reason_code: e.target.value }))}
               required
             >
-              <option value="">Select reason</option>
+              <option value="">{tr("Select reason")}</option>
               {deleteReasons.map(r => (
-                <option key={r.code} value={r.code}>{r.label}</option>
+                <option key={r.code} value={r.code}>{tr(r.label)}</option>
               ))}
             </select>
           </div>
           {deleteForm.reason_code === 'other' && (
             <div className="form-group">
-              <label className="form-label">Details <span className="required">*</span></label>
+              <label className="form-label">{tr("Details")} <span className="required">*</span></label>
               <textarea
                 className="form-control"
                 rows={3}
-                placeholder="Please share your reason"
+                placeholder={tr("Please share your reason")}
                 value={deleteForm.reason_text}
                 onChange={e => setDeleteForm(prev => ({ ...prev, reason_text: e.target.value }))}
                 required

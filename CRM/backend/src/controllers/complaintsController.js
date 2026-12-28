@@ -3,7 +3,7 @@ const { supabase } = require('../config/supabase');
 const nlp = require('../services/nlpService');
 const textIntelligence = require('../services/textIntelligenceService');
 const geocoding = require('../services/geocodingService');
-const imageProcessingService = require('../services/imageProcessingService');
+const photos = require('../services/complaintPhotos');
 const geminiValidation = require('../services/geminiValidationService');
 const { addCitizenPoints, addOfficerPoints, POINTS } = require('../services/gamificationService');
 const notificationService = require('../services/notificationService');
@@ -12,6 +12,7 @@ const { notifyStatusChange } = require('../services/whatsappService');
 const clipImageService = require('../services/clipImageService');
 const duplicateDetectionService = require('../services/duplicateDetectionService');
 
+const isProof = attachment => attachment?.kind === 'resolution';
 const CITIZEN_DELETE_REASON_PREFIX = 'CITIZEN_DELETED:';
 const CITIZEN_DELETE_REASONS = [
   { code: 'issue_resolved', label: 'Issue resolved already' },
@@ -25,7 +26,7 @@ const CITIZEN_DELETE_REASONS = [
 // Enhanced classification (optional, based on environment variable)
 const USE_ENHANCED_CLASSIFICATION = process.env.USE_ENHANCED_CLASSIFICATION === 'true';
 const enhancedOrchestrator = USE_ENHANCED_CLASSIFICATION ? require('../services/enhancedClassificationOrchestrator') : null;
-const MAX_COMPLAINT_IMAGES = 5;
+
 
 // Map complaint category → department code per state
 // Telangana-only deployment
@@ -38,37 +39,6 @@ const CITY_DEPT_MAP = {
     law_enforcement: 'HYDPOL', noise_pollution: 'HYDPOL',
     health: 'TSHFW', education: 'TSEDU', other: 'GHMC'
   }
-};
-
-const isImageDataUrl = (value) => typeof value === 'string' && /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(value);
-
-const parseImageToBuffer = (imageInput) => {
-  if (!imageInput) return null;
-
-  if (Buffer.isBuffer(imageInput)) return imageInput;
-
-  if (typeof imageInput === 'string') {
-    const rawBase64 = imageInput.includes(',') ? imageInput.split(',')[1] : imageInput;
-    try {
-      return Buffer.from(rawBase64, 'base64');
-    } catch {
-      return null;
-    }
-  }
-
-  if (typeof imageInput === 'object') {
-    if (Buffer.isBuffer(imageInput.buffer)) return imageInput.buffer;
-    if (typeof imageInput.buffer === 'string') {
-      const rawBase64 = imageInput.buffer.includes(',') ? imageInput.buffer.split(',')[1] : imageInput.buffer;
-      try {
-        return Buffer.from(rawBase64, 'base64');
-      } catch {
-        return null;
-      }
-    }
-  }
-
-  return null;
 };
 
 // ── Ticket number ─────────────────────────────────────────────────────────────
@@ -109,63 +79,37 @@ const genTicket = async () => {
 };
 
 // ── Auto-assign officer by department + district ──────────────────────────────
-const autoAssignOfficer = async (complaintId, departmentId, districtId) => {
-  try {
-    if (!departmentId) return null;
-    // Try to find an officer matching both dept and district
-    let query = supabase.from('users')
-      .select('id')
-      .eq('role', 'officer')
-      .eq('department_id', departmentId)
-      .eq('is_active', true);
+const canReceiveComplaint = (officer, complaint) =>
+  !officer.state_id || officer.state_id === complaint.state_id;
 
-    if (districtId) {
-      const { data: areaOfficer, error: areaErr } = await query.eq('district_id', districtId).limit(1).maybeSingle();
-      if (areaOfficer) {
-        await supabase.from('complaints').update({
-          assigned_officer_id: areaOfficer.id,
-          assigned_at: new Date().toISOString(),
-          status: 'assigned'
-        }).eq('id', complaintId);
-        await supabase.from('complaint_timeline').insert({
-          complaint_id: complaintId, actor_id: areaOfficer.id, actor_role: 'system',
-          action: 'assigned', notes: 'Auto-assigned to area officer based on department and district'
-        });
-        return areaOfficer.id;
-      }
-    }
-    // Fallback: any officer in the department
-    const { data: deptOfficer, error: deptErr } = await supabase.from('users')
-      .select('id')
-      .eq('role', 'officer')
-      .eq('department_id', departmentId)
-      .eq('is_active', true)
-      .limit(1)
-      .maybeSingle();
-    if (deptOfficer) {
-      await supabase.from('complaints').update({
-        assigned_officer_id: deptOfficer.id,
-        assigned_at: new Date().toISOString(),
-        status: 'assigned'
-      }).eq('id', complaintId);
-      await supabase.from('complaint_timeline').insert({
-        complaint_id: complaintId, actor_id: deptOfficer.id, actor_role: 'system',
-        action: 'assigned', notes: 'Auto-assigned to department officer'
-      });
-      return deptOfficer.id;
-    }
-    return null;
-  } catch (err) {
-    console.warn('[AutoAssign] Failed:', err.message);
-    return null;
+const assignmentFields = (complaint, officerId) => ({
+  assigned_officer_id: officerId,
+  status: 'assigned',
+  ...(Object.hasOwn(complaint, 'assigned_at') ? { assigned_at: new Date().toISOString() } : {})
+});
+
+async function autoAssignOfficer(complaint, officers) {
+  const local = officers.find(o => complaint.district_id && o.district_id === complaint.district_id);
+  const officer = local || officers[0];
+  if (!officer) return;
+  const update = assignmentFields(complaint, officer.id);
+  const { error } = await supabase.from('complaints').update(update).eq('id', complaint.id);
+  if (error) {
+    console.warn('[AutoAssign] Failed:', error.code);
+    return;
   }
-};
+  Object.assign(complaint, update);
+  await supabase.from('complaint_timeline').insert({
+    complaint_id: complaint.id, actor_id: officer.id, actor_role: 'system', action: 'assigned',
+    notes: local ? 'Auto-assigned to area officer based on department and district' : 'Auto-assigned to department officer'
+  });
+}
 
 // ── NLP Preview ───────────────────────────────────────────────────────────────
 exports.generateTitle = async (req, res) => {
   try {
     const { text, category = 'other', priority = 'medium' } = req.body || {};
-    if (!text || text.trim().length < 5) return res.json({ title: '' });
+    if (typeof text !== 'string' || text.trim().length < 3) return res.json({ title: '' });
 
     const geminiGenerated = await geminiValidation.generateComplaintTitle(text, category, priority);
     if (geminiGenerated?.title) {
@@ -185,7 +129,7 @@ exports.previewClassification = async (req, res) => {
     const { text, state_id, state_name } = req.body;
     if (!text || text.trim().length < 5) {
       console.log(`⚠️  [PREVIEW] Text too short (${text?.length || 0} chars)`);
-      return res.json({ category: 'other', confidence: 0, priority: 'low', department: 'Municipal Corporation', departmentCode: 'GHMC', routing_reason: 'General civic issues handled by Municipal Corporation', slaHours: 72, keywords: [], subCategory: null });
+      return res.json({ category: 'other', confidence: 0, priority: 'low', department: 'Department pending review', departmentCode: null, manual_selection: true, routing_reason: 'Choose a category', slaHours: 72, keywords: [], subCategory: null });
     }
 
     console.log(`📥 [PREVIEW] Input text: "${text}"`);
@@ -198,6 +142,18 @@ exports.previewClassification = async (req, res) => {
       resolvedStateName = stateRow?.name || null;
     }
 
+    const manualPreview = priority => {
+      const category = nlp.hasCategory(req.body.manual_category) ? req.body.manual_category : null;
+      const routing = nlp.routing(category, priority, text);
+      return res.json({
+        category: category || 'other', priority, manual_selection: true, requires_review: true,
+        confidence: 0, slaHours: routing.slaHours, keywords: [],
+        department: category ? routing.deptName : 'Department pending review',
+        departmentCode: category ? routing.deptCode : null,
+        routing_reason: category ? routing.deptExplanation : 'Choose a category'
+      });
+    };
+
     // Use enhanced classification if enabled
     if (USE_ENHANCED_CLASSIFICATION && enhancedOrchestrator) {
       try {
@@ -208,6 +164,7 @@ exports.previewClassification = async (req, res) => {
           images: []
         });
 
+        if (enhanced.final_category === 'other') return manualPreview(enhanced.priority);
         // City-aware routing
         const cityMap = resolvedStateName ? CITY_DEPT_MAP[resolvedStateName] : null;
         const resolvedDeptCode = cityMap
@@ -253,6 +210,7 @@ exports.previewClassification = async (req, res) => {
     }
 
     const r = await textIntelligence.classify(text);
+    if (r.category === 'other') return manualPreview(r.priority);
 
     // City-aware routing
     const cityMap = resolvedStateName ? CITY_DEPT_MAP[resolvedStateName] : null;
@@ -285,58 +243,18 @@ exports.previewClassification = async (req, res) => {
 exports.analyzeImage = async (req, res) => {
   try {
     const { category, description } = req.body;
-    const imageBuffer = req.file?.buffer || req.body.image;
-
-    console.log('[AnalyzeImage] Request received', {
-      hasFile: !!req.file,
-      fileName: req.file?.filename,
-      fileSize: req.file?.size,
-      category,
-      hasDescription: !!description
-    });
-
-    if (!imageBuffer) {
-      console.error('[AnalyzeImage] No image buffer found');
-      return res.status(400).json({ error: 'No image provided. Please upload an image file.' });
+    if (!nlp.hasCategory(category) || typeof description !== 'string' || !description.trim()) {
+      return res.status(400).json({ error: 'Category and description are required' });
     }
-
-    if (!category) {
-      console.error('[AnalyzeImage] No category provided');
-      return res.status(400).json({ error: 'Category is required' });
-    }
-
-    console.log('[AnalyzeImage] Processing image:', { category, bufferSize: imageBuffer.length });
-
-    // Process image (runs local analysis + Gemini verification)
-    const analysisResult = await imageProcessingService.processImage(
-      imageBuffer,
-      category,
-      description || ''
-    );
-
-    // ── CLIP zero-shot relevance (runs in parallel, non-blocking on failure) ─
-    let clipRelevance = null;
-    try {
-      if (clipImageService.isAvailable) {
-        clipRelevance = await clipImageService.imageTextRelevance(
-          Buffer.isBuffer(imageBuffer) ? imageBuffer : Buffer.from(imageBuffer)
-        );
-        if (clipRelevance) {
-          console.log(`[CLIP] Zero-shot relevance — top: ${clipRelevance.topCategory} (${(clipRelevance.topScore * 100).toFixed(1)}%)`);
-        }
-      }
-    } catch (clipErr) {
-      console.warn('[CLIP] imageTextRelevance failed (non-fatal):', clipErr.message);
-    }
-
-    // Get category info (department, priority, confidence)
-    const catInfo = imageProcessingService.getCategoryInfo(category);
+    const photo = await photos.decode(req.file?.buffer || req.body.image, req.file?.mimetype);
+    if (!photo) return res.status(400).json({ error: photos.invalid });
+    const analysisResult = await photos.analyze(photo, category, description.trim());
+    const priority = nlp.detectPriority(description);
+    const catInfo = { dept: nlp.routing(category, priority, description).deptCode, priority };
 
     // Extract consolidated result
     const consolidated = analysisResult.consolidated || {};
     const finalConfidence = parseFloat((consolidated.overallConfidence * 100).toFixed(2));
-    const deptConfidence = parseFloat((catInfo.score * 100).toFixed(2));
-
     // Build mismatch details for response
     let mismatchDetails = null;
     if (consolidated.textImageMatch === 'mismatch' || consolidated.status === 'MISMATCH') {
@@ -351,7 +269,7 @@ exports.analyzeImage = async (req, res) => {
           matches_complaint_text: analysisResult.gemini?.categoryMatchesText ?? undefined,
           matches_image_content: analysisResult.gemini?.categoryMatchesImage ?? undefined
         },
-        analysis_explanation: analysisResult.gemini?.explanation || 'The image content appears to be different from what is described in the complaint'
+        analysis_explanation: analysisResult.gemini?.explanation || consolidated.reasoning
       };
     }
 
@@ -392,63 +310,11 @@ exports.analyzeImage = async (req, res) => {
         department: catInfo.dept,
         priority: catInfo.priority.toUpperCase(),
         image_confidence: finalConfidence,
-        department_confidence: deptConfidence,
-        final_confidence: Math.min(parseFloat(((finalConfidence + deptConfidence) / 2).toFixed(2)), 100)
+        final_confidence: finalConfidence
       },
-
-      // Include mismatch details if mismatch detected
       mismatch_details: mismatchDetails,
-
-      // CLIP zero-shot image-text relevance (ashraya branch)
-      clip_analysis: clipRelevance ? {
-        top_category: clipRelevance.topCategory,
-        top_score: parseFloat((clipRelevance.topScore * 100).toFixed(2)),
-        all_scores: Object.fromEntries(
-          Object.entries(clipRelevance.scores).map(([k, v]) => [k, parseFloat((v * 100).toFixed(2))])
-        ),
-        category_match: clipRelevance.topCategory === category,
-        source: 'clip-vit-b32',
-      } : null,
-
       status: consolidated.status
     };
-
-    // Detailed console logging
-    const statusIcon = consolidated.status === 'VERIFIED' ? '✅' :
-      consolidated.status === 'MISMATCH' ? '❌' : '⚠️ ';
-    console.log(`\n${statusIcon} [COMPLAINT + IMAGE VALIDATION]`);
-    console.log(`   Category: ${category.toUpperCase()}`);
-    console.log(`   Department: ${catInfo.dept}`);
-    console.log(`   Priority: ${catInfo.priority.toUpperCase()}`);
-
-    if (analysisResult.local) {
-      console.log(`\n   📊 LOCAL IMAGE ANALYSIS:`);
-      console.log(`      Confidence: ${result.local_analysis.confidence}%`);
-      console.log(`      Features: ${result.local_analysis.detected_features.join(', ') || 'none'}`);
-    }
-
-    if (analysisResult.gemini) {
-      console.log(`\n   🤖 UNIFIED GEMINI VALIDATION (Text + Image):`);
-      console.log(`      Text-Image Match: ${analysisResult.gemini.textImageMatch.toUpperCase()}`);
-      console.log(`      Complaint-Image Coherence: ${result.gemini_analysis.text_image_coherence}%`);
-      console.log(`      Category Matches Text: ${analysisResult.gemini.categoryMatchesText ? 'Yes' : 'No'}`);
-      console.log(`      Category Matches Image: ${analysisResult.gemini.categoryMatchesImage ? 'Yes' : 'No'}`);
-      console.log(`      Validation: ${analysisResult.gemini.finalValidation}`);
-      console.log(`      Gemini Confidence: ${result.gemini_analysis.confidence}%`);
-      if (analysisResult.gemini.detectedObjects.length > 0) {
-        console.log(`      Detected Objects: ${analysisResult.gemini.detectedObjects.join(', ')}`);
-      }
-      if (analysisResult.gemini.issues !== 'none') {
-        console.log(`      ⚠️  Issues: ${analysisResult.gemini.issues}`);
-      }
-    }
-
-    console.log(`\n   ✨ FINAL VERDICT:`);
-    console.log(`      Status: ${consolidated.status}`);
-    console.log(`      Complaint-Image Alignment: ${result.image_analysis.complaint_image_alignment}%`);
-    console.log(`      Category Valid: ${consolidated.categoryValid ? 'Yes' : 'No'}`);
-    console.log(`      Final Confidence: ${finalConfidence}%`);
-    console.log(`      Requires Review: ${consolidated.requiresReview ? 'YES 🚨' : 'No'}\n`);
 
     return res.json(result);
   } catch (err) {
@@ -468,46 +334,23 @@ exports.fileComplaint = async (req, res) => {
       is_public=true, is_anonymous=false, images: rawImages=[]
     } = req.body;
 
-    const state_id = reqStateId || req.user?.state_id || null;
-    const district_id = reqDistrictId || req.user?.district_id || null;
-
-    const incomingImages = Array.isArray(rawImages)
-      ? rawImages.filter(Boolean)
-      : (rawImages ? [rawImages] : []);
-
-    if (incomingImages.length > MAX_COMPLAINT_IMAGES) {
-      return res.status(400).json({ error: `Maximum ${MAX_COMPLAINT_IMAGES} images allowed per complaint` });
+    const hasGps = [latitude, longitude].some(value => value != null && value !== '');
+    if (hasGps && (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)) {
+      return res.status(400).json({ error: 'Invalid coordinates' });
     }
+    const state_id = reqStateId || (!hasGps && req.user?.state_id) || null;
+    const district_id = reqDistrictId || (!hasGps && state_id === req.user?.state_id && req.user?.district_id) || null;
 
-    const invalidImage = incomingImages.find((img) => {
-      if (typeof img === 'string') return !isImageDataUrl(img);
-      if (Buffer.isBuffer(img)) return false;
-      if (img && typeof img === 'object') {
-        if (Buffer.isBuffer(img.buffer)) return false;
-        if (typeof img.buffer === 'string') return !isImageDataUrl(img.buffer);
-      }
-      return true;
-    });
+    const decoded = await photos.decodeAll(Array.isArray(rawImages) ? rawImages : [rawImages]);
+    if (!decoded) return res.status(400).json({ error: photos.invalid });
+    const imagesForStorage = decoded.map(photo => photo.url);
+    const imageBuffers = decoded.map(photo => photo.buffer);
 
-    if (invalidImage) {
-      return res.status(400).json({ error: 'Invalid image format. Please upload valid image files.' });
-    }
-
-    const imagesForStorage = incomingImages.map((img) => {
-      if (typeof img === 'string') return img;
-      if (img && typeof img === 'object' && typeof img.buffer === 'string') return img.buffer;
-      return null;
-    }).filter(Boolean);
-
-    const imageBuffers = incomingImages
-      .map(parseImageToBuffer)
-      .filter((buf) => Buffer.isBuffer(buf) && buf.length > 0);
-
-    const fullText = [title, description, audio_transcript].filter(Boolean).join(' ').trim();
+    const fullText = [...new Set([title, description, audio_transcript].filter(Boolean).map(t => t.trim()))].join(' ').trim();
     if (!fullText || fullText.length < 5) return res.status(400).json({ error: 'Please describe the complaint' });
 
     // ── CLASSIFICATION: Use enhanced pipeline if enabled ──────────────────────
-    let classificaton = null;
+    let classification = null;
     let finalTitle = null;
     let enhancedMetadata = null;
 
@@ -518,10 +361,10 @@ exports.fileComplaint = async (req, res) => {
           title: title || '',
           description: description || '',
           audio_transcript: audio_transcript || null,
-          images: imageBuffers.map((buffer) => ({ buffer }))
+          images: []
         });
 
-        classificaton = {
+        classification = {
           category: enhanced.final_category,
           confidence: enhanced.confidence,
           priority: enhanced.priority,
@@ -541,10 +384,10 @@ exports.fileComplaint = async (req, res) => {
         } else {
           const geminiGenerated = await geminiValidation.generateComplaintTitle(
             fullText,
-            classificaton.category,
-            classificaton.priority
+            classification.category,
+            classification.priority
           );
-          finalTitle = geminiGenerated?.title || nlp.generateTitle(description || audio_transcript || '', classificaton.category);
+          finalTitle = geminiGenerated?.title || nlp.generateTitle(description || audio_transcript || '', classification.category);
         }
         enhancedMetadata = {
           all_labels: enhanced.all_labels,
@@ -559,11 +402,11 @@ exports.fileComplaint = async (req, res) => {
         };
 
         console.log('[FileComplaint] Enhanced classification applied:', {
-          category: classificaton.category,
-          confidence: classificaton.confidence,
+          category: classification.category,
+          confidence: classification.confidence,
           requiresReview: enhancedMetadata.requires_review
         });
-        console.log(`✅ [ENHANCED FILED] Confidence: ${(classificaton.confidence * 100).toFixed(2)}% | All Labels: [${enhancedMetadata.all_labels.join(', ')}]`);
+        console.log(`✅ [ENHANCED FILED] Confidence: ${(classification.confidence * 100).toFixed(2)}% | All Labels: [${enhancedMetadata.all_labels.join(', ')}]`);
       } catch (enhancedErr) {
         console.warn('[FileComplaint] Enhanced classification failed, falling back:', enhancedErr.message);
         // Fall through to rule-based
@@ -571,10 +414,16 @@ exports.fileComplaint = async (req, res) => {
     }
 
     // Local text model with rule fallback when the enhanced pipeline is off.
-    if (!classificaton) {
+    if (!classification) {
       const r = await textIntelligence.classify(fullText);
-      classificaton = r;
+      classification = r;
       finalTitle = title || nlp.generateTitle(description || audio_transcript || '', r.category);
+    }
+
+    if (classification.category === 'other') {
+      if (!nlp.hasCategory(req.body.manual_category)) return res.status(422).json({ error: 'Choose a category' });
+      const category = req.body.manual_category;
+      classification = { ...classification, category, ...nlp.routing(category, classification.priority, fullText), requiresReview: true };
     }
 
     // ── City-aware department resolution ─────────────────────────────────────
@@ -590,48 +439,50 @@ exports.fileComplaint = async (req, res) => {
     // Resolve the correct dept code for this city
     const cityMap = stateName ? CITY_DEPT_MAP[stateName] : null;
     const resolvedDeptCode = cityMap
-      ? (cityMap[classificaton.category] || cityMap.other)
-      : classificaton.deptCode; // fallback to NLP's Telangana code
+      ? (cityMap[classification.category] || cityMap.other)
+      : classification.deptCode; // fallback to NLP's Telangana code
 
     // Fetch dept from DB using resolved code
     let dept = null;
-    const { data: deptByCode } = await supabase.from('departments').select('id,name,sla_hours').eq('code', resolvedDeptCode).maybeSingle();
+    const { data: deptByCode, error: deptError } = await supabase.from('departments').select('id,name,sla_hours').eq('code', resolvedDeptCode).maybeSingle();
+    if (deptError) return res.status(503).json({ error: 'Unable to load department' });
     dept = deptByCode;
 
     // If still not found, fall back to NLP's original code
-    if (!dept && resolvedDeptCode !== classificaton.deptCode) {
-      const { data: fallbackDept } = await supabase.from('departments').select('id,name,sla_hours').eq('code', classificaton.deptCode).maybeSingle();
+    if (!dept && resolvedDeptCode !== classification.deptCode) {
+      const { data: fallbackDept } = await supabase.from('departments').select('id,name,sla_hours').eq('code', classification.deptCode).maybeSingle();
       dept = fallbackDept;
     }
 
-    console.log(`[Routing] State: ${stateName || 'Telangana'} | Category: ${classificaton.category} | Dept Code: ${resolvedDeptCode} | Dept: ${dept?.name || 'not found'}`);
-    const slaHours = classificaton.slaHours || dept?.sla_hours || 72;
+    if (!dept) return res.status(503).json({ error: 'Department unavailable for this category. Please contact support.' });
+    console.log(`[Routing] State: ${stateName || 'Telangana'} | Category: ${classification.category} | Dept Code: ${resolvedDeptCode} | Dept: ${dept?.name || 'not found'}`);
+    const slaHours = classification.slaHours || dept?.sla_hours || 72;
     const slaDeadline = new Date(Date.now() + slaHours * 3600000);
     const ticket = await genTicket();
 
     // Calculate department confidence (weighted average, max 100%)
-    const categoryConfScore = classificaton.confidence * 100;
+    const categoryConfScore = classification.confidence * 100;
     const slaScore = (1 - Math.min(slaHours / 120, 1)) * 100;
     const departmentConfidence = Math.min((categoryConfScore * 0.6 + slaScore * 0.4), 100);
-    const isCritical = classificaton.priority === 'critical';
+    const isCritical = classification.priority === 'critical';
 
     // Log with emphasis for critical cases
     if (isCritical) {
       console.log(`\n🚨🚨🚨 [CRITICAL COMPLAINT] Ticket: ${ticket} 🚨🚨🚨`);
       console.log(`   ⚠️  Priority: CRITICAL`);
-      console.log(`   📍 Category: ${classificaton.category.toUpperCase()}`);
-      console.log(`   🏢 Category Confidence: ${(classificaton.confidence * 100).toFixed(2)}%`);
-      console.log(`   🎯 Department: ${dept?.name || classificaton.deptName}`);
+      console.log(`   📍 Category: ${classification.category.toUpperCase()}`);
+      console.log(`   🏢 Category Confidence: ${(classification.confidence * 100).toFixed(2)}%`);
+      console.log(`   🎯 Department: ${dept?.name || classification.deptName}`);
       console.log(`   🎯 Department Routing Confidence: ${departmentConfidence.toFixed(2)}%`);
       console.log(`   ⏱️  URGENT SLA: ${slaHours}h (${new Date(slaDeadline).toLocaleString()})`);
       console.log(`🚨🚨🚨\n`);
     } else {
       console.log(`\n📋 [COMPLAINT FILED] Ticket: ${ticket}`);
-      console.log(`   Category: ${classificaton.category}`);
-      console.log(`   Category Confidence: ${(classificaton.confidence * 100).toFixed(2)}%`);
-      console.log(`   Department: ${dept?.name || classificaton.deptName}`);
+      console.log(`   Category: ${classification.category}`);
+      console.log(`   Category Confidence: ${(classification.confidence * 100).toFixed(2)}%`);
+      console.log(`   Department: ${dept?.name || classification.deptName}`);
       console.log(`   Department Routing Confidence: ${departmentConfidence.toFixed(2)}%`);
-      console.log(`   Priority: ${classificaton.priority}`);
+      console.log(`   Priority: ${classification.priority}`);
       console.log(`   SLA Hours: ${slaHours}\n`);
     }
 
@@ -641,97 +492,17 @@ exports.fileComplaint = async (req, res) => {
     let finalAddress = address;
     let geocodingAttempted = false;
 
-    // ── IMAGE ANALYSIS (if enabled and images provided) ───────────────────────
-    if (imagesForStorage.length > 0) {
-      const catInfo = imageProcessingService.getCategoryInfo(classificaton.category);
-      
-      console.log(`\n📸 [IMAGE UPLOAD DETECTED] - ${imagesForStorage.length} image(s) provided`);
-      console.log(`   📍 Expected Category: ${classificaton.category.toUpperCase()}`);
-      console.log(`   🏢 Expected Department: ${catInfo.dept}`);
-      console.log(`   ⚡ Expected Priority: ${catInfo.priority.toUpperCase()}`);
-      console.log(`   📊 Category Confidence: ${(classificaton.confidence * 100).toFixed(2)}%\n`);
-
-      // Process each image if image layer is enabled
-      if (USE_ENHANCED_CLASSIFICATION && enhancedOrchestrator) {
-        try {
-          for (let i = 0; i < Math.min(imageBuffers.length, 3); i++) {
-            const imgBuffer = imageBuffers[i];
-            if (!imgBuffer) continue;
-
-            const analysisResult = await imageProcessingService.processImage(
-              imgBuffer,
-              classificaton.category,
-              description
-            );
-
-            // Extract consolidated result
-            const consolidated = analysisResult.consolidated || {};
-            const finalConfidence = parseFloat((consolidated.overallConfidence * 100).toFixed(2));
-
-            const statusIcon = consolidated.status === 'VERIFIED' ? '✅' :
-              consolidated.status === 'MISMATCH' ? '❌' : '⚠️ ';
-            console.log(`${statusIcon} [IMAGE #${i + 1}]`);
-
-            // Show local analysis if available
-            if (analysisResult.local) {
-              const localConf = parseFloat((analysisResult.local.confidence * 100).toFixed(2));
-              console.log(`   📊 Local Analysis: ${localConf}% | Features: ${analysisResult.local.features.join(', ') || 'none'}`);
-            }
-
-            // Show unified Gemini validation if available
-            if (analysisResult.gemini) {
-              const geminiConf = parseFloat((analysisResult.gemini.confidence * 100).toFixed(2));
-              const coherence = parseFloat((analysisResult.gemini.textImageCoherence * 100).toFixed(2));
-              console.log(`   🤖 Unified Validation (Text + Image):`);
-              console.log(`      Text-Image Coherence: ${coherence}%`);
-              console.log(`      Category Match (Text): ${analysisResult.gemini.categoryMatchesText ? 'Yes' : 'No'}`);
-              console.log(`      Category Match (Image): ${analysisResult.gemini.categoryMatchesImage ? 'Yes' : 'No'}`);
-              console.log(`      Validation: ${analysisResult.gemini.finalValidation}`);
-              console.log(`      Gemini Confidence: ${geminiConf}%`);
-
-              // If MISMATCH, show detailed analysis of what's in the image
-              if (consolidated.status === 'MISMATCH' || analysisResult.gemini.textImageMatch === 'mismatch') {
-                console.log(`\n   🔍 MISMATCH ANALYSIS - Why image and issue don't match:`);
-
-                if (analysisResult.gemini.detectedObjects && analysisResult.gemini.detectedObjects.length > 0) {
-                  console.log(`      📷 What's actually in the image: ${analysisResult.gemini.detectedObjects.join(', ')}`);
-                } else {
-                  console.log(`      📷 What's in the image: Unable to detect specific objects`);
-                }
-
-                if (analysisResult.gemini.issues && analysisResult.gemini.issues !== 'none') {
-                  console.log(`      ⚠️  Issues detected: ${analysisResult.gemini.issues}`);
-                } else {
-                  console.log(`      ⚠️  The image content does not match the complaint category`);
-                }
-
-                console.log(`      ❌ Category Analysis:`);
-                console.log(`         - Expected category: ${classificaton.category}`);
-                console.log(`         - Matches complaint text: ${analysisResult.gemini.categoryMatchesText ? 'Yes ✅' : 'No ❌'}`);
-                console.log(`         - Matches image content: ${analysisResult.gemini.categoryMatchesImage ? 'Yes ✅' : 'No ❌'}`);
-
-                if (analysisResult.gemini.explanation) {
-                  console.log(`      📝 Explanation: ${analysisResult.gemini.explanation}`);
-                }
-                console.log();
-              }
-            }
-
-            // Show final result
-            console.log(`   ✨ Final: ${consolidated.status} | Complaint-Image Alignment: ${parseFloat((consolidated.complaintImageAlignment * 100).toFixed(2))}% | Category Valid: ${consolidated.categoryValid ? 'Yes' : 'No'} | Confidence: ${finalConfidence}% | ${consolidated.requiresReview ? '🚨 NEEDS_REVIEW' : 'OK'}`);
-          }
-        } catch (imgErr) {
-          console.warn('[ImageAnalysis] Processing failed:', imgErr.message);
-        }
-      } else if (imagesForStorage.length > 0) {
-        // Show without processing if enhanced not enabled
-        const catInfo = imageProcessingService.getCategoryInfo(classificaton.category);
-        console.log(`   [Images will be processed if enhanced classification is enabled]`);
-      }
+    // Always validate every attachment against the final classification before insert.
+    const checks = await Promise.all(decoded.map(photo => photos.analyze(photo, classification.category, fullText)));
+    const mismatch = checks.findIndex(check => check.consolidated.status === 'MISMATCH');
+    if (mismatch !== -1) {
+      return res.status(422).json({ error: 'Photo ' + (mismatch + 1) + ' does not match the complaint. Replace or remove it.' });
     }
+    const needsPhotoReview = checks.some(check => check.consolidated.status !== 'VERIFIED');
+    if (needsPhotoReview) classification.requiresReview = true;
 
     // If GPS coordinates are not provided, try to geocode the address
-    if ((!latitude || !longitude) && (address || landmark || pincode)) {
+    if (!hasGps && (address || landmark || pincode)) {
       geocodingAttempted = true;
       console.log('Attempting to geocode address:', { address, landmark, pincode });
 
@@ -772,21 +543,21 @@ exports.fileComplaint = async (req, res) => {
     // Convert keywords array to PostgreSQL array format
     // Format: {keyword1,keyword2} or null if empty
     let keywordsArray = null;
-    if (Array.isArray(classificaton.keywords) && classificaton.keywords.length > 0) {
+    if (Array.isArray(classification.keywords) && classification.keywords.length > 0) {
       // PostgreSQL array format: {item1,item2,item3}
-      keywordsArray = classificaton.keywords.slice(0, 10); // Limit to 10 keywords
-    } else if (typeof classificaton.keywords === 'string' && classificaton.keywords.trim()) {
+      keywordsArray = classification.keywords.slice(0, 10); // Limit to 10 keywords
+    } else if (typeof classification.keywords === 'string' && classification.keywords.trim()) {
       // If it's already a string, split it
-      keywordsArray = classificaton.keywords.split(',').map(k => k.trim()).slice(0, 10);
+      keywordsArray = classification.keywords.split(',').map(k => k.trim()).slice(0, 10);
     }
 
     const complaintData = {
       ticket_number:ticket, citizen_id:req.user.id,
       title:truncateTo50(finalTitle), description:description||audio_transcript||'', audio_transcript:audio_transcript||null,
-      category:extractCategoryName(classificaton.category), sub_category:truncateTo50(classificaton.subCategory)||null,
-      nlp_category:extractCategoryName(classificaton.category), nlp_confidence:classificaton.confidence, nlp_keywords:keywordsArray, sentiment:truncateTo50(classificaton.sentiment||'neutral'),
-      priority:truncateTo50(classificaton.priority), status:truncateTo50('pending'),
-      latitude:finalLatitude||null, longitude:finalLongitude||null, address:truncateTo50(finalAddress)||null,
+      category:extractCategoryName(classification.category), sub_category:truncateTo50(classification.subCategory)||null,
+      nlp_category:extractCategoryName(classification.category), nlp_confidence:classification.confidence, nlp_keywords:keywordsArray, sentiment:truncateTo50(classification.sentiment||'neutral'),
+      priority:truncateTo50(classification.priority), status:truncateTo50('pending'),
+      latitude:finalLatitude === '' ? null : finalLatitude ?? null, longitude:finalLongitude === '' ? null : finalLongitude ?? null, address:truncateTo50(finalAddress)||null,
       landmark:truncateTo50(landmark)||null, pincode:truncateTo50(pincode)||null,
       state_id:state_id||null, district_id:district_id||null, corporation_id:corporation_id||null,
       municipality_id:municipality_id||null, taluka_id:taluka_id||null,
@@ -806,24 +577,14 @@ exports.fileComplaint = async (req, res) => {
 
     if (error) { console.error('fileComplaint insert error:', error); return res.status(500).json({ error: 'Failed to file complaint. Please try again.' }); }
 
-    // ── Auto-assign to officer by dept + district ─────────────────────────────
-    if (complaint && dept?.id) {
-      const assignedOfficerId = await autoAssignOfficer(complaint.id, dept.id, district_id || null);
-      if (assignedOfficerId) {
-        complaint.assigned_officer_id = assignedOfficerId;
-        complaint.status = 'assigned';
-        console.log(`[AutoAssign] Complaint ${complaint.ticket_number} assigned to officer ${assignedOfficerId}`);
-      }
-    }
-
     // ── Timeline with enhanced classification notes ────────────────────────────
-    let timelineNotes = `Auto-classified: ${classificaton.category}. Routed to ${dept?.name || classificaton.deptName}. SLA: ${slaHours}h`;
+    let timelineNotes = `Auto-classified: ${classification.category}. Routed to ${dept?.name || classification.deptName}. SLA: ${slaHours}h`;
 
     if (enhancedMetadata) {
       if (enhancedMetadata.all_labels.length > 1) {
         timelineNotes += ` Multi-label: [${enhancedMetadata.all_labels.join(', ')}]`;
       }
-      if (enhancedMetadata.requires_review) {
+      if (enhancedMetadata.requires_review || classification.requiresReview) {
         timelineNotes += ' [REQUIRES_REVIEW]';
       }
       if (enhancedMetadata.gemini_adjusted) {
@@ -832,7 +593,8 @@ exports.fileComplaint = async (req, res) => {
       timelineNotes += ` (Enhanced: ${Object.keys(enhancedMetadata.enhancements_applied).filter(k => enhancedMetadata.enhancements_applied[k]).join(', ')})`;
     }
 
-    if (!enhancedMetadata && classificaton.requiresReview) timelineNotes += ' [REQUIRES_REVIEW]';
+    if (!enhancedMetadata && classification.requiresReview) timelineNotes += ' [REQUIRES_REVIEW]';
+    if (needsPhotoReview) timelineNotes += ' [PHOTO_REVIEW_REQUIRED]';
     timelineNotes += geocodingAttempted ? (finalLatitude ? ' [GPS_AUTO_LOCATED]' : ' [GPS_LOOKUP_FAILED]') : '';
 
     await supabase.from('complaint_timeline').insert({
@@ -867,20 +629,21 @@ exports.fileComplaint = async (req, res) => {
 
     // Notify citizen and officers via notification service
     const { data: citizen } = await supabase.from('users').select('id,email,phone,full_name').eq('id', req.user.id).single();
-    let officers = [];
-    if (dept?.id) {
-      const { data: officerRows } = await supabase.from('users').select('id,email,phone').eq('department_id', dept.id).eq('role', 'officer').eq('is_active', true);
-      officers = officerRows || [];
-    }
+    // Only notify officers whose queue and detail view include this complaint.
+    const { data: officerRows } = await supabase.from('users')
+      .select('id,email,phone,state_id,district_id').eq('department_id', dept.id)
+      .eq('role', 'officer').eq('is_active', true);
+    const officers = (officerRows || []).filter(officer => canReceiveComplaint(officer, complaint));
+    await autoAssignOfficer(complaint, officers);
     notificationService.notifyComplaintFiled(complaint, citizen || req.user, dept, officers).catch(err => console.error('[Notification] notifyComplaintFiled failed:', err.message));
 
     return res.status(201).json({
       message: 'Complaint filed successfully',
       complaint,
       auto_detection: {
-        text_prediction: classificaton.model, requires_review: classificaton.requiresReview,
-        category: classificaton.category, department: dept?.name || classificaton.deptName, priority: classificaton.priority,
-        slaHours, confidence: classificaton.confidence, routing_reason: classificaton.deptExplanation,
+        text_prediction: classification.model, requires_review: classification.requiresReview,
+        category: classification.category, department: dept?.name || classification.deptName, priority: classification.priority,
+        slaHours, confidence: classification.confidence, routing_reason: classification.deptExplanation,
         geocoding: geocodingAttempted ? {
           attempted: true,
           success: !!finalLatitude,
@@ -961,16 +724,16 @@ exports.getComplaints = async (req, res) => {
       }
     } else if (role === 'officer') {
       // Officers can only see complaints from their department in their state
-      if (req.user.department_id) {
-        q = q.eq('department_id', req.user.department_id);
-      }
+      if (!req.user.department_id) return res.status(403).json({ error: 'No department assigned' });
+      q = q.eq('department_id', req.user.department_id);
       if (req.user.state_id) {
         q = q.eq('state_id', req.user.state_id);
       }
     }
     // admin / super_admin see ALL complaints
 
-    if (status) q = q.eq('status', status);
+    if (status === 'open') q = q.in('status', ['pending', 'assigned', 'in_progress', 'reopened']);
+    else if (status) q = q.eq('status', status);
     if (category) q = q.eq('category', category);
     if (priority) q = q.eq('priority', priority);
     if (department_id) q = q.eq('department_id', department_id);
@@ -989,6 +752,7 @@ exports.getComplaints = async (req, res) => {
 
     const masked = (data || []).map(c => ({
       ...c,
+      users: c.is_anonymous ? null : c.users,
       citizen_id: c.is_anonymous ? null : c.citizen_id,
       reporter_name: c.is_anonymous ? 'Anonymous' : (c.users?.full_name || null),
       is_own_dept: role === 'officer' ? c.department_id === req.user?.department_id : undefined
@@ -1004,18 +768,21 @@ exports.getComplaints = async (req, res) => {
 // ── Get Complaint by ID ───────────────────────────────────────────────────────
 exports.getComplaintById = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { data: complaint, error } = await supabase.from('complaints').select(`
-      *,
-      departments:department_id(id,name,code,contact_email),
-      states:state_id(name), districts:district_id(name),
-      corporations:corporation_id(name), municipalities:municipality_id(name),
-      talukas:taluka_id(name), mandals:mandal_id(name),
-      gram_panchayats:gram_panchayat_id(name),
-      users:citizen_id(full_name)
-    `).eq('id', id).single();
-
-    if (error || !complaint) return res.status(404).json({ error: 'Complaint not found' });
+    const reference = req.params.id.trim();
+    const key = /^CMP-/i.test(reference) ? 'ticket_number' : 'id';
+    const { data: complaint, error } = await supabase.from('complaints')
+      .select(`
+        *,departments:department_id(id,name,code),users:citizen_id(full_name),
+        states:state_id(name),districts:district_id(name),corporations:corporation_id(name),
+        municipalities:municipality_id(name),talukas:taluka_id(name),mandals:mandal_id(name),
+        gram_panchayats:gram_panchayat_id(name)
+      `).eq(key, reference).maybeSingle();
+    if (error && error.code !== '22P02') {
+      console.error('Complaint lookup failed:', error.code);
+      return res.status(503).json({ error: 'Unable to load complaint. Please retry.' });
+    }
+    if (!complaint) return res.status(404).json({ error: 'Complaint not found' });
+    const { id } = complaint;
     const isCitizenDeleted = complaint.rejection_reason?.startsWith(CITIZEN_DELETE_REASON_PREFIX);
     if (isCitizenDeleted && req.user?.id === complaint.citizen_id && req.user?.role === 'citizen') {
       return res.status(404).json({ error: 'Complaint not found' });
@@ -1031,20 +798,21 @@ exports.getComplaintById = async (req, res) => {
       const officerState = req.user.state_id ? String(req.user.state_id) : null;
       const complaintState = complaint.state_id ? String(complaint.state_id) : null;
 
-      if (officerDept && complaintDept && officerDept !== complaintDept) {
+      if (!officerDept || officerDept !== complaintDept) {
         return res.status(403).json({ error: 'You can only view complaints assigned to your department' });
       }
-      if (officerState && complaintState && officerState !== complaintState) {
+      if (officerState && officerState !== complaintState) {
         return res.status(403).json({ error: 'You can only view complaints in your state' });
       }
     }
 
-    await supabase.from('complaints').update({ view_count: (complaint.view_count || 0) + 1 }).eq('id', id);
+    const incrementViews = supabase.from('complaints').update({ view_count: (complaint.view_count || 0) + 1 }).eq('id', id);
 
     const [{ data: timeline }, { data: comments }, { data: linked }] = await Promise.all([
       supabase.from('complaint_timeline').select('*,users:actor_id(full_name,role)').eq('complaint_id', id).order('created_at'),
       supabase.from('comments').select('*,users:user_id(full_name,role,badge_level,govt_badge)').eq('complaint_id', id).eq('is_deleted', false).order('created_at'),
-      supabase.from('complaints').select('id,ticket_number,title,created_at,address').eq('parent_complaint_id', id).limit(20)
+      supabase.from('complaints').select('id,ticket_number,title,created_at,address').eq('parent_complaint_id', id).eq('is_public', true).limit(20),
+      incrementViews
     ]);
 
     let userUpvoted = false;
@@ -1053,8 +821,34 @@ exports.getComplaintById = async (req, res) => {
       userUpvoted = !!uv;
     }
 
+    // Older deployments have a single images array and keep status notes on the timeline.
+    const attachments = complaint.images || [];
+    if (Array.isArray(attachments)) {
+      complaint.images = attachments.filter(url => !isProof(url));
+      const proof = attachments.find(isProof);
+      complaint.proof_images ??= proof?.photos || [];
+      complaint.resolution_notes ??= proof?.notes;
+      complaint.resolved_at ??= proof?.resolved_at;
+    }
+    const resolution = timeline?.findLast(entry => entry.action === 'status_changed' && entry.new_value === 'resolved');
+    complaint.resolved_at ??= resolution?.created_at;
+    complaint.resolution_notes ??= resolution?.notes;
+    if (complaint.is_anonymous) {
+      complaint.users = null;
+      for (const event of timeline || []) {
+        if (event.actor_id === complaint.citizen_id) {
+          event.actor_id = null;
+          event.users = null;
+        }
+      }
+    }
+    for (const comment of comments || []) {
+      comment.content ??= comment.text;
+      comment.is_official ??= ['officer', 'admin', 'super_admin'].includes(comment.users?.role);
+    }
+
     const reporterName = complaint.is_anonymous ? 'Anonymous' : (complaint.users?.full_name || null);
-    return res.json({ complaint: { ...complaint, reporter_name: reporterName, view_count: (complaint.view_count || 0) + 1 }, timeline: timeline || [], comments: comments || [], linkedComplaints: linked || [], userUpvoted });
+    return res.json({ complaint: { ...complaint, citizen_id: complaint.is_anonymous && req.user?.id !== complaint.citizen_id ? null : complaint.citizen_id, reporter_name: reporterName, view_count: (complaint.view_count || 0) + 1 }, timeline: timeline || [], comments: comments || [], linkedComplaints: linked || [], userUpvoted });
   } catch (err) {
     console.error('getComplaintById:', err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -1067,9 +861,10 @@ exports.updateComplaintStatus = async (req, res) => {
     const { id } = req.params;
     const { status, notes, rejection_reason, proof_images = [] } = req.body;
 
-    if (!status) return res.status(400).json({ error: 'Status is required' });
+    if (!['assigned','pending','in_progress','resolved','escalated','rejected','closed','reopened'].includes(status)) return res.status(400).json({ error: 'Status is required' });
 
-    const { data: complaint } = await supabase.from('complaints').select('*').eq('id', id).single();
+    const { data: complaint, error: lookupError } = await supabase.from('complaints').select('*').eq('id', id).maybeSingle();
+    if (lookupError) return res.status(503).json({ error: 'Unable to load complaint. Please retry.' });
     if (!complaint) return res.status(404).json({ error: 'Complaint not found' });
 
     // Officers can only act on complaints in their department
@@ -1079,7 +874,7 @@ exports.updateComplaintStatus = async (req, res) => {
       if (!officerDept) {
         return res.status(403).json({ error: 'Your account has no department assigned. Contact admin.' });
       }
-      if (complaintDept && officerDept !== complaintDept) {
+      if (officerDept !== complaintDept || (req.user.state_id && req.user.state_id !== complaint.state_id)) {
         return res.status(403).json({ error: 'You can only update complaints assigned to your department' });
       }
     }
@@ -1088,6 +883,7 @@ exports.updateComplaintStatus = async (req, res) => {
       if (!notes?.trim()) return res.status(400).json({ error: 'Resolution notes are required' });
       if (!proof_images?.length) return res.status(400).json({ error: 'Proof-of-work photos are required to resolve a complaint' });
     }
+    if (!Array.isArray(proof_images) || proof_images.some(url => typeof url !== 'string') || !(await photos.decodeAll(proof_images))) return res.status(400).json({ error: photos.invalid });
     if (status === 'rejected' && !rejection_reason?.trim()) {
       return res.status(400).json({ error: 'Rejection reason is required' });
     }
@@ -1095,9 +891,11 @@ exports.updateComplaintStatus = async (req, res) => {
     const now = new Date().toISOString();
     const update = { status, updated_at: now };
     if (status === 'resolved') {
-      update.resolved_at = now;
-      update.resolution_notes = notes;
-      update.proof_images = proof_images;
+      if (Object.hasOwn(complaint, 'resolved_at')) update.resolved_at = now;
+      if (Object.hasOwn(complaint, 'resolution_notes')) update.resolution_notes = notes;
+      if (Object.hasOwn(complaint, 'proof_images')) update.proof_images = proof_images;
+      else update.images = [...(complaint.images || []).filter(url => !isProof(url)),
+        { kind: 'resolution', photos: proof_images, notes, resolved_at: now }];
       update.sla_breached = complaint.sla_deadline ? new Date() > new Date(complaint.sla_deadline) : false;
     }
     if (status === 'rejected') update.rejection_reason = rejection_reason;
@@ -1112,7 +910,7 @@ exports.updateComplaintStatus = async (req, res) => {
       notes: notes || rejection_reason || `Status updated to ${status}`
     });
 
-    if (status === 'resolved' && req.user.role === 'officer' && req.user.department_id) {
+    if (status === 'resolved' && complaint.status !== 'resolved' && req.user.role === 'officer' && req.user.department_id) {
       await addOfficerPoints(req.user.id, req.user.department_id, complaint.priority, !updated.sla_breached);
       if (complaint.citizen_id) {
         await addCitizenPoints(complaint.citizen_id, POINTS.COMPLAINT_RESOLVED);
@@ -1145,14 +943,20 @@ exports.assignComplaint = async (req, res) => {
   try {
     const { id } = req.params;
     const { officer_id, department_id, notes } = req.body;
-    const { data: c } = await supabase.from('complaints').select('*').eq('id', id).single();
-    if (!c) return res.status(404).json({ error: 'Not found' });
-    const { data: updated } = await supabase.from('complaints').update({ assigned_officer_id: officer_id, department_id: department_id || c.department_id, assigned_at: new Date().toISOString(), status: 'assigned' }).eq('id', id).select().single();
+    const { data: c, error: lookupError } = await supabase.from('complaints').select('*').eq('id', id).maybeSingle();
+    if (lookupError) return res.status(503).json({ error: 'Unable to load complaint. Please retry.' });
+    if (!c) return res.status(404).json({ error: 'Complaint not found' });
+    const department = department_id || c.department_id;
+    const { data: officer, error: officerError } = await supabase.from('users')
+      .select('id,email,phone,state_id').eq('id', officer_id).eq('role', 'officer')
+      .eq('is_active', true).eq('department_id', department).maybeSingle();
+    if (officerError) return res.status(503).json({ error: 'Unable to load officer' });
+    if (!officer || !canReceiveComplaint(officer, c)) return res.status(400).json({ error: 'Select an eligible officer' });
+    const { data: updated, error } = await supabase.from('complaints')
+      .update({ ...assignmentFields(c, officer_id), department_id: department }).eq('id', id).select().single();
+    if (error) return res.status(500).json({ error: 'Failed to update' });
     await supabase.from('complaint_timeline').insert({ complaint_id: id, actor_id: req.user.id, actor_role: req.user.role, action: 'assigned', notes });
-    if (officer_id) {
-      const { data: officer } = await supabase.from('users').select('id,email,phone').eq('id', officer_id).single();
-      notificationService.notifyOfficerAssignment(c, officer || { id: officer_id }).catch(() => { });
-    }
+    notificationService.notifyOfficerAssignment(updated, officer).catch(console.error);
     return res.json({ message: 'Assigned', complaint: updated });
   } catch (err) { return res.status(500).json({ error: 'Internal server error' }); }
 };
@@ -1210,6 +1014,7 @@ exports.geocodeExistingComplaints = async (req, res) => {
 };
 exports.getDashboardStats = async (req, res) => {
   try {
+    if (req.user?.role === 'officer' && !req.user.department_id) return res.status(403).json({ error: 'No department assigned' });
     // Build base query with citizen/officer filtering
     const buildQuery = (columns = '*', options = {}) => {
       let q = supabase.from('complaints').select(columns, options);
@@ -1238,7 +1043,7 @@ exports.getDashboardStats = async (req, res) => {
 
     (allComplaints || []).forEach(c => {
       total++;
-      if (c.status === 'pending') pending++;
+      if (['pending', 'assigned', 'reopened'].includes(c.status)) pending++;
       else if (c.status === 'in_progress') inProgress++;
       else if (c.status === 'resolved') resolved++;
       else if (c.status === 'escalated') escalated++;

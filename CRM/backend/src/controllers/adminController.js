@@ -1,7 +1,8 @@
 'use strict';
+const withDepartments = require('../services/userDepartments');
 const bcrypt = require('bcryptjs');
 const { supabase } = require('../config/supabase');
-const { generateToken } = require('../middleware/auth');
+const { generateToken, invalidateUserCache } = require('../middleware/auth');
 const notificationService = require('../services/notificationService');
 
 // ── Get all users ─────────────────────────────────────────────────────────────
@@ -12,16 +13,14 @@ exports.getAllUsers = async (req, res) => {
     let q = supabase.from('users').select(`
       id,email,full_name,phone,role,is_active,is_verified,
       points,badge_level,govt_points,govt_badge,complaints_resolved,
-      department_id,employee_id,created_at,last_login,
-      departments:department_id(name,code),
-      states:state_id(name), districts:district_id(name)
+      department_id,employee_id,created_at,state_id,district_id
     `,{count:'exact'});
     if (role) q=q.eq('role',role);
     if (is_active!==undefined) q=q.eq('is_active',is_active==='true');
     if (search) q=q.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`);
     const { data, error, count } = await q.order('created_at',{ascending:false}).range(offset,offset+parseInt(limit)-1);
     if (error) return res.status(500).json({ error:'Failed to fetch users' });
-    return res.json({ users:data||[], pagination:{ page:parseInt(page), limit:parseInt(limit), total:count||0 } });
+    return res.json({ users:await withDepartments(data || []), pagination:{ page:parseInt(page), limit:parseInt(limit), total:count||0, totalPages:Math.ceil((count||0)/Number(limit)) } });
   } catch (err) { return res.status(500).json({ error:'Internal server error' }); }
 };
 
@@ -89,9 +88,12 @@ exports.registerOfficer = async (req, res) => {
 exports.toggleUserStatus = async (req, res) => {
   try {
     const { id } = req.params;
+    if (id === req.user.id) return res.status(400).json({ error: 'You cannot deactivate your own account' });
     const { data: u } = await supabase.from('users').select('is_active,full_name').eq('id',id).single();
     if (!u) return res.status(404).json({ error:'User not found' });
-    await supabase.from('users').update({ is_active:!u.is_active }).eq('id',id);
+    const { error } = await supabase.from('users').update({ is_active:!u.is_active }).eq('id',id);
+    if (error) return res.status(500).json({ error: 'Failed to update user' });
+    invalidateUserCache(id);
     return res.json({ message:`${u.full_name} ${u.is_active?'deactivated':'activated'}`, is_active:!u.is_active });
   } catch (err) { return res.status(500).json({ error:'Internal server error' }); }
 };
@@ -101,7 +103,9 @@ exports.assignOfficerDept = async (req, res) => {
   try {
     const { id } = req.params;
     const { department_id } = req.body;
-    await supabase.from('users').update({ department_id }).eq('id',id).eq('role','officer');
+    const { error } = await supabase.from('users').update({ department_id }).eq('id',id).eq('role','officer');
+    if (error) return res.status(500).json({ error: 'Failed to assign department' });
+    invalidateUserCache(id);
     return res.json({ message:'Department assigned' });
   } catch (err) { return res.status(500).json({ error:'Internal server error' }); }
 };

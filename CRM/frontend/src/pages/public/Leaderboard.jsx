@@ -1,3 +1,4 @@
+import { tr, useLocale } from '../../translate';
 import React, { useState, useEffect } from 'react';
 import { leaderboardAPI, locationAPI } from '../../services/api';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ const medalBg = (i) => ['#FFF8DC', '#F5F5F5', '#FFF3E0'][i] ?? 'white';
 const medalBorder = (i) => ['#FFD700', '#C0C0C0', '#CD7F32'][i] ?? '#E0E3EF';
 
 function RankCard({ item, rank, primary, secondary, badge, badgeMap, extra }) {
+  useLocale();
   const i = rank - 1;
   return (
     <div style={{
@@ -77,7 +79,7 @@ export default function Leaderboard() {
       try {
         const params = selectedState ? { state_id: selectedState } : {};
         const [d, o, a, dist] = await Promise.all([
-          leaderboardAPI.getDepts(),
+          leaderboardAPI.getDepts(params),
           leaderboardAPI.getOfficers(params),
           leaderboardAPI.getArea(params),
           leaderboardAPI.getDistrict(params)
@@ -159,7 +161,7 @@ export default function Leaderboard() {
                     badgeMap={GOVT_BADGE_ICONS}
                     extra={
                       <span style={{ background: '#E8F5E9', color: '#2E7D32', borderRadius: 20, padding: '2px 10px', fontSize: '0.72rem', fontWeight: 700 }}>
-                        🏅 {o.govt_points || 0} pts
+                        🏅 {o.govt_points || 0} {tr("pts")}
                       </span>
                     }
                   />
@@ -183,7 +185,7 @@ export default function Leaderboard() {
                     extra={
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <span style={{ background: '#FFF8E1', color: '#E65100', borderRadius: 20, padding: '2px 10px', fontSize: '0.72rem', fontWeight: 700 }}>
-                          🏅 {d.points_earned || 0} pts
+                          🏅 {d.points_earned || 0} {tr("pts")}
                         </span>
                       </div>
                     }
@@ -216,11 +218,11 @@ export default function Leaderboard() {
                     extra={
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         <span style={{ background: '#E8EAF6', color: '#3949AB', borderRadius: 20, padding: '2px 10px', fontSize: '0.72rem', fontWeight: 700 }}>
-                          🏅 {a.points || 0} pts
+                          🏅 {a.points || 0} {tr("pts")}
                         </span>
                         {a.resolution_rate && (
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {a.resolution_rate}% resolution rate
+                            {a.resolution_rate}{tr("% resolution rate")}
                           </span>
                         )}
                       </div>
@@ -274,7 +276,7 @@ export default function Leaderboard() {
                           <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800, color: '#C2185B' }}>
                             {d.points || 0}
                           </div>
-                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>points</div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{tr("points")}</div>
                         </div>
                       </div>
 

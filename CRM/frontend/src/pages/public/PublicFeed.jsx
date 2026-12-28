@@ -1,3 +1,4 @@
+import { categoryLabel, tr, useLocale } from '../../translate';
 // Public Feed — 4-col grid on desktop, single-col list on mobile
 import React, { useState, useEffect, useCallback } from 'react';
 import { complaintsAPI } from '../../services/api';
@@ -7,9 +8,10 @@ import useAuthStore from '../../store/authStore';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 
-const CATEGORIES = ['roads','water_supply','electricity','waste_management','drainage','health','education','other'];
+import { CATEGORIES } from '../../languages';
 
 export function PublicFeed() {
+  useLocale();
   const { user } = useAuthStore();
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -72,8 +74,8 @@ export function PublicFeed() {
   const EmptyState = () => (
     <div className="card">
       <div className="empty-state">
-        <h3 className="empty-state-title">No complaints found</h3>
-        <p className="empty-state-desc">Try different filters or be the first to report an issue.</p>
+        <h3 className="empty-state-title">{tr("No complaints found")}</h3>
+        <p className="empty-state-desc">{tr("Try different filters or be the first to report an issue.")}</p>
       </div>
     </div>
   );
@@ -83,9 +85,9 @@ export function PublicFeed() {
       {/* Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">Public Grievance Feed</h1>
+          <h1 className="page-title">{tr("Public Grievance Feed")}</h1>
           <p className="page-subtitle">
-            Community-reported civic issues across India
+            {tr("Community-reported civic issues across India")}
           </p>
         </div>
       </div>
@@ -97,8 +99,8 @@ export function PublicFeed() {
           fontSize: '0.85rem', color: 'var(--accent)',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
         }}>
-          <span>Browsing as guest — no login required.</span>
-          <Link to="/register" style={{ color: 'var(--accent)', fontWeight: 700 }}>Register to file</Link>
+          <span>{tr("Browsing as guest — no login required.")}</span>
+          <Link to="/register" style={{ color: 'var(--accent)', fontWeight: 700 }}>{tr("Register to file")}</Link>
         </div>
       )}
 
@@ -106,20 +108,20 @@ export function PublicFeed() {
       <div className="filter-bar desktop-only" style={{ marginBottom: 20 }}>
         <input
           className="form-control"
-          placeholder="Search complaints..."
+          placeholder={tr("Search complaints...")}
           value={filters.search}
           onChange={e => setFilters(p => ({ ...p, search: e.target.value, page: 1 }))}
           style={{ flex: 2 }}
-          aria-label="Search complaints"
+          aria-label={tr("Search complaints")}
         />
-        <select className="form-control" value={filters.category} onChange={e => setFilters(p => ({ ...p, category: e.target.value, page: 1 }))} aria-label="Filter by category">
-          <option value="">All Categories</option>
-          {CATEGORIES.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())}</option>)}
+        <select className="form-control" value={filters.category} onChange={e => setFilters(p => ({ ...p, category: e.target.value, page: 1 }))} aria-label={tr("Filter by category")}>
+          <option value="">{tr("All Categories")}</option>
+          {CATEGORIES.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
         </select>
-        <select className="form-control" value={filters.sortBy} onChange={e => setFilters(p => ({ ...p, sortBy: e.target.value, page: 1 }))} aria-label="Sort by">
-          <option value="created_at">Newest First</option>
-          <option value="upvote_count">Most Upvoted</option>
-          <option value="priority">Highest Priority</option>
+        <select className="form-control" value={filters.sortBy} onChange={e => setFilters(p => ({ ...p, sortBy: e.target.value, page: 1 }))} aria-label={tr("Sort by")}>
+          <option value="created_at">{tr("Newest First")}</option>
+          <option value="upvote_count">{tr("Most Upvoted")}</option>
+          <option value="priority">{tr("Highest Priority")}</option>
         </select>
       </div>
 
@@ -128,16 +130,16 @@ export function PublicFeed() {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input
             className="form-control"
-            placeholder="Search..."
+            placeholder={tr("Search...")}
             value={filters.search}
             onChange={e => setFilters(p => ({ ...p, search: e.target.value, page: 1 }))}
             style={{ flex: 1, fontSize: '0.85rem', padding: '8px 12px' }}
-            aria-label="Search complaints"
+            aria-label={tr("Search complaints")}
           />
           <button
             onClick={() => setFiltersOpen(v => !v)}
             aria-expanded={filtersOpen}
-            aria-label="Toggle filters"
+            aria-label={tr("Toggle filters")}
             style={{
               flexShrink: 0, height: 40, width: 40,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -167,14 +169,14 @@ export function PublicFeed() {
             background: 'var(--surface)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8,
           }}>
-            <select className="form-control" value={filters.category} onChange={e => setFilters(p => ({ ...p, category: e.target.value, page: 1 }))} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label="Filter by category">
-              <option value="">All Categories</option>
-              {CATEGORIES.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())}</option>)}
+            <select className="form-control" value={filters.category} onChange={e => setFilters(p => ({ ...p, category: e.target.value, page: 1 }))} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label={tr("Filter by category")}>
+              <option value="">{tr("All Categories")}</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
             </select>
-            <select className="form-control" value={filters.sortBy} onChange={e => setFilters(p => ({ ...p, sortBy: e.target.value, page: 1 }))} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label="Sort by">
-              <option value="created_at">Newest First</option>
-              <option value="upvote_count">Most Upvoted</option>
-              <option value="priority">Highest Priority</option>
+            <select className="form-control" value={filters.sortBy} onChange={e => setFilters(p => ({ ...p, sortBy: e.target.value, page: 1 }))} style={{ fontSize: '0.82rem', padding: '7px 10px' }} aria-label={tr("Sort by")}>
+              <option value="created_at">{tr("Newest First")}</option>
+              <option value="upvote_count">{tr("Most Upvoted")}</option>
+              <option value="priority">{tr("Highest Priority")}</option>
             </select>
           </div>
         )}

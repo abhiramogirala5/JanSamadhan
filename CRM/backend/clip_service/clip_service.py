@@ -41,7 +41,7 @@ log = logging.getLogger("clip_service")
 app = Flask(__name__)
 
 # ── CLIP model (loaded once at startup) ───────────────────────────────────────
-MODEL_NAME = "openai/clip-vit-base-patch32"
+MODEL_NAME = os.environ.get("CLIP_MODEL_PATH", "openai/clip-vit-base-patch32")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 EMBEDDING_DIM = 512  # CLIP ViT-B/32 output dimension
 
@@ -74,6 +74,7 @@ CATEGORY_PROMPTS = {
     "law_enforcement":  "a photo of a road accident, traffic violation or suspicious activity",
     "street_lights":    "a photo of a broken street light, dark road at night or damaged lamp post",
     "noise_pollution":  "a photo of a loudspeaker, DJ equipment or noise-producing machinery in public",
+    "unrelated":        "a portrait, selfie, pet, meal, screenshot, graphic or unrelated indoor object",
     "other":            "a photo of a civic or public infrastructure issue",
 }
 
@@ -246,6 +247,11 @@ def relevance():
         else:
             return jsonify({"error": "No labels provided and category prompts unavailable"}), 400
 
+        # Convert raw cosine similarities to CLIP's relative label probabilities.
+        scale = _model.logit_scale.exp().item()
+        logits = np.array(list(scores.values())) * scale
+        weights = np.exp(logits - logits.max())
+        scores = dict(zip(scores.keys(), (weights / weights.sum()).tolist()))
         top_label = max(scores, key=scores.__getitem__)
         top_score = scores[top_label]
 

@@ -1,3 +1,4 @@
+import { tr, useLocale } from '../../translate';
 import React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -11,10 +12,11 @@ import { Link } from 'react-router-dom';
  *   ]} />
  */
 export function Breadcrumb({ items }) {
+  useLocale();
   if (!items || items.length <= 1) return null;
 
   return (
-    <nav aria-label="Breadcrumb" style={{ marginBottom: 16 }}>
+    <nav aria-label={tr("Breadcrumb")} style={{ marginBottom: 16 }}>
       <ol className="breadcrumb">
         {items.map((item, i) => (
           <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

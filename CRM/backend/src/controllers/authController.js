@@ -18,14 +18,11 @@ exports.register = async (req, res) => {
       corporation_id: corporation_id || null, municipality_id: municipality_id || null,
       taluka_id: taluka_id || null, mandal_id: mandal_id || null,
       gram_panchayat_id: gram_panchayat_id || null,
-      address: address || null, pincode: pincode || null,
+      address: address?.slice(0, 50) || null, pincode: pincode || null,
       preferred_language, is_active: true, points: 0, badge_level: 'newcomer'
     }).select('id, email, full_name, role, points, badge_level').single();
 
     if (error) { console.error('Register error:', error); return res.status(500).json({ error: 'Registration failed. Please try again.' }); }
-
-    // Init leaderboard (ignore errors)
-    supabase.from('citizen_leaderboard').insert({ user_id: user.id, points: 0, badge: 'newcomer', total_complaints: 0 }).then(() => {}).catch(() => {});
 
     const token = generateToken(user.id, user.role);
     return res.status(201).json({ message: 'Registration successful', user, token });
@@ -101,7 +98,7 @@ exports.updateProfile = async (req, res) => {
   try {
     const { full_name, phone, address, pincode, state_id, district_id, corporation_id, municipality_id, taluka_id, mandal_id, gram_panchayat_id, preferred_language } = req.body;
     const { data: updated, error } = await supabase.from('users')
-      .update({ full_name, phone, address, pincode, state_id: state_id || null, district_id: district_id || null, corporation_id, municipality_id, taluka_id, mandal_id, gram_panchayat_id, preferred_language })
+      .update({ full_name, phone, address: address?.slice(0, 50), pincode, state_id: state_id || null, district_id: district_id || null, corporation_id, municipality_id, taluka_id, mandal_id, gram_panchayat_id, preferred_language })
       .eq('id', req.user.id)
       .select('id, email, full_name, phone, role, points, badge_level, govt_points, govt_badge, state_id, district_id, preferred_language')
       .single();

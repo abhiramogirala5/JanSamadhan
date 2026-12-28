@@ -1,3 +1,4 @@
+import { dateLocale, tr, useLocale } from '../../translate';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useAuthStore from '../../store/authStore';
@@ -22,16 +23,18 @@ const timeAgo = (dateStr) => {
   const d = new Date(dateStr);
   const diff = Date.now() - d.getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 60) return `${mins}m ago`;
+  const relative = new Intl.RelativeTimeFormat(dateLocale(), { style: 'short' });
+  if (mins < 60) return relative.format(-mins, 'minute');
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return relative.format(-hrs, 'hour');
   const days = Math.floor(hrs / 24);
-  if (days < 30) return `${days}d ago`;
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' });
+  if (days < 30) return relative.format(-days, 'day');
+  return d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: '2-digit' });
 };
 
 // ── Desktop card — matches the reference image layout ──────────────────────
 export function FeedCardDesktop({ complaint, onUpvote }) {
+  useLocale();
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const [imgError, setImgError] = useState(false);
@@ -41,7 +44,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
   const pri = PRIORITY_COLORS[complaint.priority] || PRIORITY_COLORS.low;
   const sta = STATUS_COLORS[complaint.status] || STATUS_COLORS.pending;
   const slaBreach = complaint.sla_deadline && complaint.status !== 'resolved' && new Date(complaint.sla_deadline) < new Date();
-  const slaDate = complaint.sla_deadline ? new Date(complaint.sla_deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const slaDate = complaint.sla_deadline ? new Date(complaint.sla_deadline).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 
   const locationTags = [
     complaint.address?.split(',')[0],
@@ -104,7 +107,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
           </div>
           <div>
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2 }}>
-              {complaint.reporter_name || 'Anonymous'}
+              {complaint.reporter_name || tr("Anonymous")}
             </div>
             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
               {timeAgo(complaint.created_at)}
@@ -118,19 +121,19 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
             #{complaint.ticket_number}
           </span>
           <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: sta.bg, color: sta.color }}>
-            {sta.label}
+            {tr(sta.label)}
           </span>
           <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: pri.bg, color: pri.color }}>
-            {pri.label}
+            {tr(pri.label)}
           </span>
           {complaint.is_duplicate && (
             <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: '#F3E5F5', color: '#7B1FA2' }}>
-              Duplicate
+              {tr("Duplicate")}
             </span>
           )}
           {complaint.duplicate_count > 0 && (
             <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: 'var(--danger-bg, #FFEBEE)', color: 'var(--danger, #C62828)' }}>
-              🔗 {complaint.duplicate_count} reports
+              🔗 {complaint.duplicate_count} {tr("reports")}
             </span>
           )}
         </div>
@@ -176,7 +179,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
                 }}
                 aria-expanded={expanded}
               >
-                {expanded ? 'Show less' : 'Read more...'}
+                {expanded ? tr("Show less") : tr("Read more...")}
               </button>
             )}
           </div>
@@ -232,7 +235,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
               if (!user) { navigate('/login'); return; }
               onUpvote && onUpvote(complaint.id);
             }}
-            aria-label={`${complaint._upvoted ? 'Remove upvote' : 'Upvote'}. ${complaint.upvote_count || 0} upvotes`}
+            aria-label={`${complaint._upvoted ? tr("Remove upvote") : tr("Upvote")}. ${complaint.upvote_count || 0} upvotes`}
             style={{
               display: 'flex', alignItems: 'center', gap: 4,
               background: complaint._upvoted ? 'var(--primary-light)' : 'none',
@@ -281,7 +284,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
                   <path d="M12 2L1 21h22L12 2zm0 3.5L20.5 19h-17L12 5.5zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z" />
                 </svg>
               )}
-              SLA: {slaDate}
+              {tr("SLA:")} {slaDate}
             </span>
           )}
         </div>
@@ -292,6 +295,7 @@ export function FeedCardDesktop({ complaint, onUpvote }) {
 
 // ── Mobile card — compact list style ───────────────────────────────────────
 export function FeedCard({ complaint, onUpvote }) {
+  useLocale();
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const [imgError, setImgError] = useState(false);
@@ -341,17 +345,17 @@ export function FeedCard({ complaint, onUpvote }) {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              {complaint.reporter_name || 'Anonymous'}
+              {complaint.reporter_name || tr("Anonymous")}
             </span>
             <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginLeft: 6 }}>
               {timeAgo(complaint.created_at)}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '50%' }}>
-            {complaint.is_duplicate && <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: '#F3E5F5', color: '#7B1FA2' }}>Duplicate</span>}
+            {complaint.is_duplicate && <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: '#F3E5F5', color: '#7B1FA2' }}>{tr("Duplicate")}</span>}
             {complaint.duplicate_count > 0 && <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: 'var(--danger-bg, #FFEBEE)', color: 'var(--danger, #C62828)' }}>🔗 {complaint.duplicate_count}</span>}
-            <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: sta.bg, color: sta.color }}>{sta.label}</span>
-            <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: pri.bg, color: pri.color }}>{pri.label}</span>
+            <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: sta.bg, color: sta.color }}>{tr(sta.label)}</span>
+            <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: pri.bg, color: pri.color }}>{tr(pri.label)}</span>
           </div>
         </div>
 
@@ -397,7 +401,7 @@ export function FeedCard({ complaint, onUpvote }) {
                 }}
                 aria-expanded={expanded}
               >
-                {expanded ? 'Show less' : 'Read more...'}
+                {expanded ? tr("Show less") : tr("Read more...")}
               </button>
             )}
           </div>
@@ -427,7 +431,7 @@ export function FeedCard({ complaint, onUpvote }) {
               if (!user) { navigate('/login'); return; }
               onUpvote && onUpvote(complaint.id);
             }}
-            aria-label={`${complaint._upvoted ? 'Remove upvote' : 'Upvote'}. ${complaint.upvote_count || 0}`}
+            aria-label={`${complaint._upvoted ? tr("Remove upvote") : tr("Upvote")}. ${complaint.upvote_count || 0}`}
             style={{
               display: 'flex', alignItems: 'center', gap: 4,
               background: complaint._upvoted ? 'var(--primary-light)' : 'none',
@@ -459,7 +463,7 @@ export function FeedCard({ complaint, onUpvote }) {
             {complaint.comment_count || 0}
           </button>
           {slaBreach && (
-            <span style={{ marginLeft: 'auto', color: 'var(--danger)', fontWeight: 700, fontSize: '0.7rem' }}>SLA Breached</span>
+            <span style={{ marginLeft: 'auto', color: 'var(--danger)', fontWeight: 700, fontSize: '0.7rem' }}>{tr("SLA Breached")}</span>
           )}
         </div>
       </div>

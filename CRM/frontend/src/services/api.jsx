@@ -1,7 +1,8 @@
+import { tr } from '../translate';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 export const getNotificationsStreamUrl = (token) => {
   const encodedToken = encodeURIComponent(token || '');
@@ -30,11 +31,14 @@ api.interceptors.response.use(
   (error) => {
     if (!error.response) {
       // Network error / server down
-      return Promise.reject(new Error('Cannot connect to server. Make sure the backend is running.'));
+      return Promise.reject(new Error(tr("Cannot connect to server. Make sure the backend is running.")));
     }
     const status = error.response.status;
     const message = error.response.data?.error || error.response.data?.message || 'Something went wrong';
 
+    if (status === 429) {
+      return Promise.reject(Object.assign(new Error(tr('Too many requests. Please try again later.')), { status }));
+    }
     if (status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -43,7 +47,7 @@ api.interceptors.response.use(
         window.location.href = '/login';
       }
     }
-    return Promise.reject(new Error(message));
+    return Promise.reject(Object.assign(new Error(tr(message)), { status }));
   }
 );
 
@@ -58,17 +62,18 @@ export const authAPI = {
 
 // ── NLP ─────────────────────────────────────────────────────────────
 export const nlpAPI = {
-  preview: (text, state_id) => api.post('/nlp/preview', { text, state_id }),
+  preview: (text, state_id, manual_category) => api.post('/nlp/preview', { text, state_id, manual_category }),
   generateTitle: (text, category, priority) => api.post('/nlp/generate-title', { text, category, priority })
 };
 
 // ── Complaints ───────────────────────────────────────────────────────
 export const complaintsAPI = {
-  file: (data) => api.post('/complaints', data),
+  file: (data) => api.post('/complaints', data, { timeout: 90000 }),
+  analyzeImage: (data, signal) => api.post('/image/analyze', data, { signal, timeout: 45000 }),
   getAll: (params) => api.get('/complaints', { params }),
   getMy: (params) => api.get('/complaints/my', { params }),
   getDeleteReasons: () => api.get('/complaints/delete-reasons'),
-  getById: (id) => api.get(`/complaints/${id}`),
+  getById: (id) => api.get(`/complaints/${encodeURIComponent(id)}`),
   deleteByCitizen: (id, data) => api.delete(`/complaints/${id}`, { data }),
   updateStatus: (id, data) => api.put(`/complaints/${id}/status`, data),
   assign: (id, data) => api.post(`/complaints/${id}/assign`, data),
@@ -87,23 +92,14 @@ export const locationAPI = {
   getTalukas: (did) => api.get(`/location/talukas/${did}`),
   getMandals: (tid) => api.get(`/location/mandals/${tid}`),
   getGramPanchayats: (mid) => api.get(`/location/gram-panchayats/${mid}`),
-  resolveGPSLocation: async (latitude, longitude) => {
-    try {
-      // Single server call — server handles Nominatim + DB matching
-      const result = await api.post('/location/resolve-gps', { latitude, longitude });
-      return result;
-    } catch (err) {
-      console.error('[resolveGPSLocation error]', err);
-      return { address: '', pincode: '' };
-    }
-  }
+  resolveGPSLocation: (latitude, longitude) => api.post('/location/resolve-gps', { latitude, longitude })
 };
 
 
 // ── Leaderboard ───────────────────────────────────────────────────────
 export const leaderboardAPI = {
   getCitizens: (params) => api.get('/leaderboard/citizens', { params }),
-  getDepts: () => api.get('/leaderboard/departments'),
+  getDepts: (params) => api.get('/leaderboard/departments', { params }),
   getOfficers: (params) => api.get('/leaderboard/officers', { params }),
   getArea: (params) => api.get('/leaderboard/area', { params }),
   getDistrict: (params) => api.get('/leaderboard/district', { params })

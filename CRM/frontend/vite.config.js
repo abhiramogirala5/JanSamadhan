@@ -6,13 +6,10 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const port = parseInt(env.VITE_PORT || env.PORT || 3000);
 
-  // Extract base URL from REACT_APP_API_URL if present, otherwise default to 5000
-  let backendUrl = 'http://localhost:5000';
-  if (env.VITE_BACKEND_URL) {
-    backendUrl = env.VITE_BACKEND_URL;
-  } else if (env.REACT_APP_API_URL) {
-    backendUrl = env.REACT_APP_API_URL.replace(/\/api\/?$/, '');
-  }
+  // Keep API calls, uploads and SSE on the same origin in development.
+  const backendPort = loadEnv(mode, '../backend', 'PORT').PORT;
+  const backendUrl = env.VITE_BACKEND_URL ||
+    (backendPort ? 'http://localhost:' + backendPort : env.REACT_APP_API_URL?.replace(/\/api\/?$/, '') || 'http://localhost:5000');
 
   return {
     plugins: [
@@ -57,7 +54,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           // Pre-cache all static assets
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,woff}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,woff}', 'locales/**/*.json'],
           // Custom service worker logic for background sync
           importScripts: ['/sw-sync.js'],
           // Runtime caching strategies
@@ -109,6 +106,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     preview: {
+      proxy: { '/api': { target: backendUrl, changeOrigin: true } },
       port: port
     },
     resolve: {

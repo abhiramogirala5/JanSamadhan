@@ -1,3 +1,4 @@
+import { tr, useLocale } from './translate';
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
@@ -45,7 +46,7 @@ const TermsOfUse = lazy(() => import('./pages/public/TermsOfUse'));
 const PageLoader = () => (
   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh', flexDirection: 'column', gap: 16 }}>
     <div className="loading-spinner" style={{ width: 40, height: 40 }} />
-    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Loading...</p>
+    <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>{tr("Loading...")}</p>
   </div>
 );
 
@@ -94,6 +95,7 @@ const PublicOnlyRoute = ({ children }) => {
 };
 
 function App() {
+  useLocale();
   const { initAccessibility } = useAccessibilityStore();
 
   React.useEffect(() => {
@@ -196,8 +198,8 @@ function App() {
           <Route path="/unauthorized" element={
             <div className="empty-state" style={{ height: '80vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div className="empty-state-icon">🚫</div>
-              <h2 className="empty-state-title">Access Denied</h2>
-              <p className="empty-state-desc">You don't have permission to view this page.</p>
+              <h2 className="empty-state-title">{tr("Access Denied")}</h2>
+              <p className="empty-state-desc">{tr("You don't have permission to view this page.")}</p>
             </div>
           } />
           <Route path="*" element={<NotFound />} />

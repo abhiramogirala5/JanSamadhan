@@ -1,3 +1,4 @@
+import { categoryLabel, tr } from '../../translate';
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import useAuthStore from '../../store/authStore';
@@ -108,7 +109,7 @@ export default function Sidebar({ isOpen, onClose }) {
         />
       )}
 
-      <aside className={`sidebar ${isOpen ? 'open' : ''}`} aria-label="Sidebar navigation">
+      <aside className={`sidebar ${isOpen ? 'open' : ''}`} aria-label={tr("Sidebar navigation")}>
         {/* User summary card */}
         <div style={{
           margin: '0 12px 16px',
@@ -130,7 +131,7 @@ export default function Sidebar({ isOpen, onClose }) {
                 {user.full_name}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                {user.role.replace('_', ' ')}
+                {categoryLabel(user.role)}
               </div>
             </div>
           </div>
@@ -155,7 +156,7 @@ export default function Sidebar({ isOpen, onClose }) {
           position: 'absolute', bottom: 16, left: 0, right: 0,
           textAlign: 'center', fontSize: '0.7rem', color: 'var(--text-muted)'
         }}>
-          JanSamadhan v1.0 — जन समाधान
+          {tr("JanSamadhan v1.0 — जन समाधान")}
         </div>
       </aside>
 

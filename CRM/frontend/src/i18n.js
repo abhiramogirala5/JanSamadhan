@@ -1,3 +1,4 @@
+import { LANG_LABELS } from './languages';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
@@ -8,6 +9,9 @@ i18n
   .use(LanguageDetector) // Detect language from browser/localStorage
   .use(initReactI18next) // Pass the i18n instance to react-i18next
   .init({
+    load: 'languageOnly',
+    supportedLngs: Object.keys(LANG_LABELS),
+    detection: { order: ['localStorage', 'navigator'], caches: ['localStorage'] },
     fallbackLng: 'en', // Fallback to English if translation is missing
     backend: {
       loadPath: '/locales/{{lng}}/{{ns}}.json', // Path to translation files

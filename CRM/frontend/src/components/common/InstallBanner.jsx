@@ -1,3 +1,4 @@
+import { tr } from '../../translate';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -78,13 +79,13 @@ export default function InstallBanner() {
           borderRadius: 8, padding: '8px 14px', fontWeight: 700,
           cursor: 'pointer', fontSize: '0.85rem', flexShrink: 0
         }}
-        aria-label="Install app"
+        aria-label={tr("Install app")}
       >
         {t('install.btn', 'Install')}
       </button>
       <button
         onClick={dismiss}
-        aria-label="Dismiss install prompt"
+        aria-label={tr("Dismiss install prompt")}
         style={{
           background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.6)',
           cursor: 'pointer', fontSize: '1.2rem', padding: '4px 6px', flexShrink: 0,

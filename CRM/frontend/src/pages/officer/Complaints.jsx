@@ -1,3 +1,6 @@
+import { CATEGORIES } from '../../languages';
+import { dateLocale, categoryLabel, tr, useLocale } from '../../translate';
+import { readPhotos } from '../../services/photos';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -12,11 +15,12 @@ const TABS = [
 ];
 
 export default function OfficerComplaints() {
+  useLocale();
   const { user } = useAuthStore();
   const navigate = useNavigate();
   const isAdmin = ['admin', 'super_admin'].includes(user?.role);
 
-  const [activeTab, setActiveTab] = useState(isAdmin ? 'all' : 'mine');
+  const [activeTab, setActiveTab] = useState(new URLSearchParams(window.location.search).get('status') === 'escalated' ? 'escalated' : isAdmin ? 'all' : 'mine');
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
@@ -33,7 +37,6 @@ export default function OfficerComplaints() {
       // Tab filters
       if (!isAdmin) {
         params.department_id = user?.department_id;
-        if (user?.district_id) params.district_id = user.district_id;
       }
       if (activeTab === 'escalated') params.status = 'escalated';
 
@@ -41,7 +44,7 @@ export default function OfficerComplaints() {
       setComplaints(res.complaints || []);
       setPagination(res.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
-      toast.error('Failed to load complaints');
+      toast.error(tr("Failed to load complaints"));
     } finally {
       setLoading(false);
     }
@@ -54,38 +57,34 @@ export default function OfficerComplaints() {
   const openUpdate = (complaint) => {
     // Officers can only UPDATE their department's complaints
     if (user?.role === 'officer' && complaint.department_id !== user?.department_id) {
-      toast.error('You can only update complaints assigned to your department');
+      toast.error(tr("You can only update complaints assigned to your department"));
       return;
     }
     setSelected(complaint);
     setUpdateForm({ status: '', notes: '', rejection_reason: '', proof_images: [] });
   };
 
-  const handleProofUpload = (e) => {
-    const files = Array.from(e.target.files);
-    if (files.length + updateForm.proof_images.length > 5) { toast.error('Max 5 proof images'); return; }
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = ev => setUpdateForm(p => ({ ...p, proof_images: [...p.proof_images, ev.target.result] }));
-      reader.readAsDataURL(file);
-    });
-    e.target.value = ''; // Allow selecting same image repeatedly or individually
+  const handleProofUpload = async (e) => {
+    try {
+      const photos = await readPhotos(e.target, updateForm.proof_images.length);
+      setUpdateForm(prev => ({ ...prev, proof_images: [...prev.proof_images, ...photos] }));
+    } catch (err) { toast.error(err.message); }
   };
 
   const handleUpdate = async (e) => {
     e.preventDefault();
-    if (!updateForm.status) { toast.error('Please select a new status'); return; }
-    if (updateForm.status === 'resolved' && !updateForm.notes.trim()) { toast.error('Please add resolution notes'); return; }
+    if (!updateForm.status) { toast.error(tr("Please select a new status")); return; }
+    if (updateForm.status === 'resolved' && !updateForm.notes.trim()) { toast.error(tr("Please add resolution notes")); return; }
     if (updateForm.status === 'resolved' && updateForm.proof_images.length === 0) {
-      toast.error('Please upload at least one proof-of-work photo');
+      toast.error(tr("Please upload at least one proof-of-work photo"));
       return;
     }
-    if (updateForm.status === 'rejected' && !updateForm.rejection_reason.trim()) { toast.error('Please add rejection reason'); return; }
+    if (updateForm.status === 'rejected' && !updateForm.rejection_reason.trim()) { toast.error(tr("Please add rejection reason")); return; }
 
     setUpdating(true);
     try {
       await complaintsAPI.updateStatus(selected.id, updateForm);
-      toast.success(`✅ Status updated to "${updateForm.status}"`);
+      toast.success(tr('Complaint updated successfully') + ' · ' + categoryLabel(updateForm.status));
       setSelected(null);
       load();
     } catch (err) {
@@ -96,10 +95,10 @@ export default function OfficerComplaints() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to completely delete this complaint? This cannot be undone.')) return;
+    if (!window.confirm(tr("Are you sure you want to completely delete this complaint? This cannot be undone."))) return;
     try {
       await adminAPI.deleteComplaint(id);
-      toast.success('Complaint deleted successfully');
+      toast.success(tr("Complaint deleted successfully"));
       load();
     } catch (err) {
       toast.error(err.message || 'Failed to delete complaint');
@@ -120,13 +119,13 @@ export default function OfficerComplaints() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">{isAdmin ? '⚙️ All Complaints' : '📋 Complaints Portal'}</h1>
+          <h1 className="page-title">{isAdmin ? tr("⚙️ All Complaints") : tr("📋 Complaints Portal")}</h1>
           <p className="page-subtitle">
-            {isAdmin ? 'System-wide complaint management' : `${user?.departments?.name || 'Your Department'} — View all, manage your queue`}
+            {isAdmin ? tr("System-wide complaint management") : `${user?.departments?.name || tr("Your Department")} — ${tr('View all, manage your queue')}`}
           </p>
         </div>
         <span style={{ background: 'var(--primary-light)', color: 'var(--primary)', borderRadius: 20, padding: '6px 16px', fontWeight: 700 }}>
-          {pagination.total} complaints
+          {pagination.total} {tr("complaints")}
         </span>
       </div>
 
@@ -141,17 +140,17 @@ export default function OfficerComplaints() {
           <div>
             <div style={{ fontWeight: 700 }}>{user?.full_name} — {user?.departments?.name}</div>
             <div style={{ fontSize: '0.8rem', opacity: 0.85 }}>
-              Showing complaints in your department and area. You can <strong>update status</strong> for your complaints.
+              {tr("Showing complaints in your department and area. You can")} <strong>{tr("update status")}</strong> {tr("for your complaints.")}
             </div>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 16 }}>
             <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '8px 14px' }}>
               <div style={{ fontWeight: 800, fontSize: '1.2rem', color: '#A5D6A7' }}>{user?.complaints_resolved || 0}</div>
-              <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>Resolved</div>
+              <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>{tr("Resolved")}</div>
             </div>
             <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '8px 14px' }}>
               <div style={{ fontWeight: 800, fontSize: '1.2rem', color: '#FFD54F' }}>{user?.govt_points || 0}</div>
-              <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>Points</div>
+              <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>{tr("Points")}</div>
             </div>
           </div>
         </div>
@@ -162,35 +161,35 @@ export default function OfficerComplaints() {
         {TABS.filter(t => isAdmin ? t.key !== 'mine' : t.key !== 'all').map(t => (
           <button key={t.key} className={`tab ${activeTab === t.key ? 'active' : ''}`}
             onClick={() => { setActiveTab(t.key); setFilters(p => ({ ...p, status: '', page: 1 })); }}>
-            {t.label}
+            {tr(t.label)}
           </button>
         ))}
       </div>
 
       {/* Filters */}
       <div className="filter-bar" style={{ borderRadius: '0 0 var(--radius) var(--radius)', marginBottom: 16 }}>
-        <input className="form-control" placeholder="🔍 Search ticket, title..." value={filters.search}
+        <input className="form-control" placeholder={tr("🔍 Search ticket, title...")} value={filters.search}
           onChange={e => setFilter('search', e.target.value)} style={{ flex: 2, minWidth: 160 }} />
         {activeTab !== 'escalated' && (
           <select className="form-control" value={filters.status} onChange={e => setFilter('status', e.target.value)}>
-            <option value="">All Statuses</option>
+            <option value="">{tr("All Statuses")}</option>
             {['pending', 'assigned', 'in_progress', 'escalated', 'resolved', 'rejected'].map(s => (
-              <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+              <option key={s} value={s}>{categoryLabel(s)}</option>
             ))}
           </select>
         )}
         <select className="form-control" value={filters.priority} onChange={e => setFilter('priority', e.target.value)}>
-          <option value="">All Priorities</option>
-          {['critical', 'high', 'medium', 'low'].map(p => <option key={p} value={p}>{p}</option>)}
+          <option value="">{tr("All Priorities")}</option>
+          {['critical', 'high', 'medium', 'low'].map(p => <option key={p} value={p}>{categoryLabel(p)}</option>)}
         </select>
         <select className="form-control" value={filters.category} onChange={e => setFilter('category', e.target.value)}>
-          <option value="">All Categories</option>
-          {['roads', 'water_supply', 'electricity', 'waste_management', 'drainage', 'infrastructure', 'parks', 'health', 'education', 'other'].map(c => (
-            <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
+          <option value="">{tr("All Categories")}</option>
+          {CATEGORIES.map(c => (
+            <option key={c} value={c}>{categoryLabel(c)}</option>
           ))}
         </select>
         <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: '', category: '', priority: '', search: '', page: 1 })}>
-          Clear
+          {tr("Clear")}
         </button>
       </div>
 
@@ -203,8 +202,8 @@ export default function OfficerComplaints() {
         <div className="card">
           <div className="empty-state">
             <div className="empty-state-icon">🎉</div>
-            <h3 className="empty-state-title">No complaints found</h3>
-            <p className="empty-state-desc">Adjust your filters or great work — queue is clear!</p>
+            <h3 className="empty-state-title">{tr("No complaints found")}</h3>
+            <p className="empty-state-desc">{tr("Adjust your filters or great work — queue is clear!")}</p>
           </div>
         </div>
       ) : (
@@ -213,13 +212,13 @@ export default function OfficerComplaints() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
               <thead>
                 <tr style={{ background: 'var(--surface-2)' }}>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>Ticket</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid var(--border)' }}>Issue</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>Priority</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>Status</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>Department</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>SLA</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid var(--border)' }}>Actions</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>{tr("Ticket")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid var(--border)' }}>{tr("Issue")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>{tr("Priority")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>{tr("Status")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>{tr("Department")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border)' }}>{tr("SLA")}</th>
+                  <th style={{ padding: '12px 16px', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid var(--border)' }}>{tr("Actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -235,7 +234,7 @@ export default function OfficerComplaints() {
                         </div>
                         {c.escalation_level > 0 && (
                           <div style={{ fontSize: '0.68rem', color: '#C62828', fontWeight: 700, marginTop: 3 }}>
-                            🔺 L{c.escalation_level} Escalated
+                            🔺 L{c.escalation_level} {tr("Escalated")}
                           </div>
                         )}
                       </td>
@@ -245,11 +244,11 @@ export default function OfficerComplaints() {
                           {c.title}
                         </div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                          {c.category?.replace(/_/g, ' ')} • {c.districts?.name || c.address?.split(',')[0] || '—'}
+                          {categoryLabel(c.category)} • {c.districts?.name || c.address?.split(',')[0] || '—'}
                         </div>
                         {c.duplicate_count > 0 && (
                           <span style={{ fontSize: '0.7rem', background: '#FCE4EC', color: '#C2185B', padding: '1px 6px', borderRadius: 4, fontWeight: 700 }}>
-                            🔗 {c.duplicate_count} similar reports
+                            🔗 {c.duplicate_count} {tr("similar reports")}
                           </span>
                         )}
                       </td>
@@ -262,34 +261,34 @@ export default function OfficerComplaints() {
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
                         <div style={{ fontWeight: 600 }}>{c.departments?.name || '—'}</div>
                         {isMyDept && (
-                          <div style={{ fontSize: '0.68rem', color: '#2E7D32', fontWeight: 700 }}>✓ Your Dept</div>
+                          <div style={{ fontSize: '0.68rem', color: '#2E7D32', fontWeight: 700 }}>{tr("✓ Your Dept")}</div>
                         )}
                       </td>
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
                         {c.sla_deadline ? (
                           <div style={{ color: slaBreach ? '#C62828' : 'var(--text-muted)' }}>
-                            {new Date(c.sla_deadline).toLocaleDateString('en-IN')}
-                            {slaBreach && <div style={{ fontSize: '0.68rem', fontWeight: 700 }}>⚠️ BREACHED</div>}
+                            {new Date(c.sla_deadline).toLocaleDateString(dateLocale())}
+                            {slaBreach && <div style={{ fontSize: '0.68rem', fontWeight: 700 }}>{tr("⚠️ BREACHED")}</div>}
                           </div>
                         ) : '—'}
                       </td>
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/complaint/${c.id}`)}>
-                            View
+                            {tr("View")}
                           </button>
                           {canAct(c) && c.status !== 'resolved' && c.status !== 'rejected' && (
                             <button className="btn btn-primary btn-sm" onClick={() => openUpdate(c)}>
-                              Update
+                              {tr("Update")}
                             </button>
                           )}
                           {isAdmin && (
                             <button className="btn btn-danger btn-sm" onClick={() => handleDelete(c.id)}>
-                              Delete
+                              {tr("Delete")}
                             </button>
                           )}
                           {!canAct(c) && !isAdmin && (
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '4px 8px' }}>View only</span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '4px 8px' }}>{tr("View only")}</span>
                           )}
                         </div>
                       </td>
@@ -311,9 +310,9 @@ export default function OfficerComplaints() {
         size="lg"
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setSelected(null)}>Cancel</button>
+            <button className="btn btn-ghost" onClick={() => setSelected(null)}>{tr("Cancel")}</button>
             <button className="btn btn-primary" onClick={handleUpdate} disabled={updating}>
-              {updating ? 'Updating...' : '✅ Update Status'}
+              {updating ? tr('Updating...') : tr('✅ Update Status')}
             </button>
           </>
         }
@@ -332,13 +331,13 @@ export default function OfficerComplaints() {
 
             {/* Status selection */}
             <div className="form-group">
-              <label className="form-label">New Status <span className="required">*</span></label>
+              <label className="form-label">{tr("New Status")} <span className="required">*</span></label>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 {[
-                  { value: 'assigned', icon: '📌', label: 'Assigned', desc: 'Acknowledged and assigned' },
-                  { value: 'in_progress', icon: '🔄', label: 'In Progress', desc: 'Actively working on it' },
-                  { value: 'resolved', icon: '✅', label: 'Resolved', desc: 'Issue fixed — needs proof photo' },
-                  { value: 'rejected', icon: '❌', label: 'Rejected', desc: 'Not valid / out of scope' },
+                  { value: 'assigned', icon: '📌', label: tr("Assigned"), desc: tr("Acknowledged and assigned") },
+                  { value: 'in_progress', icon: '🔄', label: tr("In Progress"), desc: tr("Actively working on it") },
+                  { value: 'resolved', icon: '✅', label: tr("Resolved"), desc: tr("Issue fixed — needs proof photo") },
+                  { value: 'rejected', icon: '❌', label: tr("Rejected"), desc: tr("Not valid / out of scope") },
                 ].map(opt => (
                   <div key={opt.value}
                     onClick={() => setUpdateForm(p => ({ ...p, status: opt.value }))}
@@ -361,9 +360,9 @@ export default function OfficerComplaints() {
             {updateForm.status === 'resolved' && (
               <>
                 <div className="form-group">
-                  <label className="form-label">Resolution Notes <span className="required">*</span></label>
+                  <label className="form-label">{tr("Resolution Notes")} <span className="required">*</span></label>
                   <textarea className="form-control"
-                    placeholder="Describe exactly what was done to fix this issue, when, and by whom..."
+                    placeholder={tr("Describe exactly what was done to fix this issue, when, and by whom...")}
                     value={updateForm.notes}
                     onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))}
                     rows={4} required />
@@ -372,7 +371,7 @@ export default function OfficerComplaints() {
                 {/* Proof of Work Upload */}
                 <div className="form-group">
                   <label className="form-label">
-                    📷 Proof of Work Photos <span className="required">*</span>
+                    {tr("📷 Proof of Work Photos")} <span className="required">*</span>
                   </label>
                   <div style={{
                     border: `2px dashed ${updateForm.proof_images.length > 0 ? 'var(--success)' : '#E65100'}`,
@@ -386,13 +385,13 @@ export default function OfficerComplaints() {
                     <div style={{ fontWeight: 600, fontSize: '0.875rem', color: updateForm.proof_images.length > 0 ? 'var(--success)' : '#E65100' }}>
                       {updateForm.proof_images.length > 0
                         ? `${updateForm.proof_images.length} proof photo(s) uploaded`
-                        : 'Upload before-after or work completion photos'}
+                        : tr("Upload before-after or work completion photos")}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                      Required to mark as resolved • Max 5 photos • JPG, PNG
+                      {tr("Required to mark as resolved • Max 5 photos • JPG, PNG")}
                     </div>
                   </div>
-                  <input ref={proofInputRef} type="file" style={{ display: 'none' }} accept="image/*" multiple onChange={handleProofUpload} />
+                  <input ref={proofInputRef} type="file" style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" multiple onChange={handleProofUpload} />
 
                   {updateForm.proof_images.length > 0 && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
@@ -409,7 +408,7 @@ export default function OfficerComplaints() {
                 </div>
 
                 <div style={{ background: 'var(--success-bg)', border: '1px solid #A5D6A7', borderRadius: 8, padding: '10px 14px', fontSize: '0.82rem', color: 'var(--success)', marginBottom: 8 }}>
-                  🏅 You will earn points for resolving this complaint! Priority bonus applies.
+                  {tr("🏅 You will earn points for resolving this complaint! Priority bonus applies.")}
                 </div>
               </>
             )}
@@ -417,9 +416,9 @@ export default function OfficerComplaints() {
             {/* Rejection reason */}
             {updateForm.status === 'rejected' && (
               <div className="form-group">
-                <label className="form-label">Rejection Reason <span className="required">*</span></label>
+                <label className="form-label">{tr("Rejection Reason")} <span className="required">*</span></label>
                 <textarea className="form-control"
-                  placeholder="Why is this complaint being rejected? Be specific so the citizen understands."
+                  placeholder={tr("Why is this complaint being rejected? Be specific so the citizen understands.")}
                   value={updateForm.rejection_reason}
                   onChange={e => setUpdateForm(p => ({ ...p, rejection_reason: e.target.value }))}
                   rows={3} required />
@@ -429,9 +428,9 @@ export default function OfficerComplaints() {
             {/* Remarks for other statuses */}
             {updateForm.status && !['resolved', 'rejected'].includes(updateForm.status) && (
               <div className="form-group">
-                <label className="form-label">Remarks <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+                <label className="form-label">{tr("Remarks")} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{tr("(optional)")}</span></label>
                 <textarea className="form-control"
-                  placeholder="Any additional notes for the citizen or for internal records..."
+                  placeholder={tr("Any additional notes for the citizen or for internal records...")}
                   value={updateForm.notes}
                   onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))}
                   rows={3} />

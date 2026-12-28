@@ -55,7 +55,7 @@ async function classify(text) {
   const model = await predict(text);
   if (!model) return rules;
   const useModel = model.confidence >= 0.6 &&
-    (rules.category === 'other' || model.confidence >= rules.confidence);
+    (rules.category === 'other' || model.category === rules.category || model.confidence >= rules.confidence);
   const category = useModel ? model.category : rules.category;
   const priority = choosePriority(rules.priority, model);
   return {

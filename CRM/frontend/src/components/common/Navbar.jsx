@@ -1,3 +1,5 @@
+import { notificationTitle, notificationMessage } from '../../services/notificationText';
+import { dateLocale, tr } from '../../translate';
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import useAuthStore from '../../store/authStore';
@@ -6,10 +8,7 @@ import { getNotificationsStreamUrl, notificationsAPI } from '../../services/api'
 import { useLanguage } from '../../context/LanguageContext';
 import { useTranslation } from 'react-i18next';
 
-const LANG_OPTIONS = [
-  { code: 'en', label: 'EN', full: 'English' },
-  { code: 'hi', label: 'हि', full: 'हिंदी' },
-];
+import { LANG_OPTIONS } from '../../languages';
 
 // Badge level labels — text only, no emoji
 const BADGE_LABELS = {
@@ -123,6 +122,18 @@ export default function Navbar({ onMenuToggle }) {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  const openNotification = notification => {
+    if (!notification.complaint_id) return;
+    setShowNotifDropdown(false);
+    navigate('/complaint/' + encodeURIComponent(notification.complaint_id));
+    if (!notification.is_read) {
+      notificationsAPI.markRead({ ids: [notification.id] }).then(({ unreadCount }) => {
+        setUnreadCount(unreadCount);
+        setNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n));
+      }).catch(fetchUnread);
+    }
+  };
+
   const markAllRead = async () => {
     await notificationsAPI.markRead({ all: true });
     setUnreadCount(0);
@@ -179,9 +190,9 @@ export default function Navbar({ onMenuToggle }) {
 
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
             <span style={{ marginRight: 4 }}>{t('nav_text_size', 'Text Size')}:</span>
-            <button onClick={decreaseFontSize} title="Decrease Text Size" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', color: 'white' }}>A-</button>
-            <button onClick={resetFontSize} title="Normal Text Size" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, color: 'white' }}>A</button>
-            <button onClick={increaseFontSize} title="Increase Text Size" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', color: 'white' }}>A+</button>
+            <button onClick={decreaseFontSize} title={tr("Decrease Text Size")} style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', color: 'white' }}>A-</button>
+            <button onClick={resetFontSize} title={tr("Normal Text Size")} style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, color: 'white' }}>A</button>
+            <button onClick={increaseFontSize} title={tr("Increase Text Size")} style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 2, padding: '2px 6px', cursor: 'pointer', fontSize: '0.7rem', color: 'white' }}>A+</button>
           </div>
         </div>
       </div>
@@ -203,7 +214,7 @@ export default function Navbar({ onMenuToggle }) {
           ${showA11yBar ? '.accessibility-bar.mobile-open + .navbar-main { top: 36px; position: fixed; }' : ''}
         }
       `}</style>
-      <nav className="navbar navbar-main" role="navigation" aria-label="Main navigation">
+      <nav className="navbar navbar-main" role="navigation" aria-label={tr("Main navigation")}>
         {/* Hamburger - mobile */}
         <button
           style={{
@@ -214,7 +225,7 @@ export default function Navbar({ onMenuToggle }) {
           className="menu-toggle-btn"
           onClick={onMenuToggle}
           id="menu-toggle"
-          aria-label="Toggle sidebar menu"
+          aria-label={tr("Toggle sidebar menu")}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
@@ -222,7 +233,7 @@ export default function Navbar({ onMenuToggle }) {
         </button>
 
         {/* Brand */}
-        <Link to={getDashboardLink()} className="navbar-brand" aria-label="JanSamadhan — Home">
+        <Link to={getDashboardLink()} className="navbar-brand" aria-label={tr("JanSamadhan — Home")}>
           {/* Logo flag with inline styles to bypass old CSS cache */}
           <div className="navbar-flag" aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginRight: '8px' }}>
             <div className="flag-stripe" style={{ background: '#FF9933', width: '28px', height: '6px', borderRadius: '2px' }} />
@@ -232,11 +243,11 @@ export default function Navbar({ onMenuToggle }) {
           {/* Emblem text reference to fulfill UX4G text/emblem requirements */}
           <div className="navbar-govt-block" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', marginRight: '8px', borderRight: '1px solid rgba(255,255,255,0.3)', paddingRight: '12px' }}>
             <span lang="hi" style={{ fontSize: '0.5rem', opacity: 0.9, textAlign: 'center', letterSpacing: '0.5px' }}>सत्यमेव जयते</span>
-            <span style={{ fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase' }}>Govt. of India</span>
+            <span style={{ fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase' }}>{tr("Govt. of India")}</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
             <span className="logo-text" style={{ lineHeight: 1, marginBottom: '2px' }}>JanSamadhan</span>
-            <span lang="hi" className="logo-sub" style={{ lineHeight: 1 }}>जन समाधान — <span lang="en">Citizen Portal</span></span>
+            <span lang="hi" className="logo-sub" style={{ lineHeight: 1 }}>जन समाधान — <span lang="en">{tr("Citizen Portal")}</span></span>
           </div>
         </Link>
 
@@ -270,9 +281,9 @@ export default function Navbar({ onMenuToggle }) {
                 <path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/>
               </svg>
               <select
-                value={activeLang}
+                value={activeLang.split('-')[0]}
                 onChange={e => setActiveLang(e.target.value)}
-                aria-label="Select language"
+                aria-label={tr("Select language")}
                 style={{
                   background: 'rgba(255,255,255,0.15)',
                   border: '1px solid rgba(255,255,255,0.3)',
@@ -302,7 +313,7 @@ export default function Navbar({ onMenuToggle }) {
             <button
               className="lang-picker-mobile"
               onClick={() => { setShowLangDropdown(v => !v); setShowNotifDropdown(false); setShowUserDropdown(false); }}
-              aria-label="Select language"
+              aria-label={tr("Select language")}
               aria-expanded={showLangDropdown}
               style={{
                 display: 'none', /* shown via CSS on mobile */
@@ -322,10 +333,10 @@ export default function Navbar({ onMenuToggle }) {
 
             {showLangDropdown && (
               <div style={{
-                position: 'fixed', right: 8, top: 56,
+                position: 'fixed', insetInlineEnd: 8, top: 56,
                 background: 'var(--surface)', border: '1px solid var(--border)',
                 borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-lg)',
-                zIndex: 3200, overflow: 'hidden', minWidth: 160,
+                zIndex: 3200, maxHeight: '75vh', overflowY: 'auto', minWidth: 160,
               }}>
                 {LANG_OPTIONS.map(l => (
                   <button
@@ -334,11 +345,11 @@ export default function Navbar({ onMenuToggle }) {
                     style={{
                       display: 'flex', alignItems: 'center', gap: 10,
                       width: '100%', padding: '10px 16px',
-                      background: activeLang === l.code ? 'var(--primary-light)' : 'transparent',
+                      background: activeLang.startsWith(l.code) ? 'var(--primary-light)' : 'transparent',
                       border: 'none', borderBottom: '1px solid var(--border)',
                       cursor: 'pointer', textAlign: 'left',
-                      color: activeLang === l.code ? 'var(--primary)' : 'var(--text-primary)',
-                      fontWeight: activeLang === l.code ? 700 : 500,
+                      color: activeLang.startsWith(l.code) ? 'var(--primary)' : 'var(--text-primary)',
+                      fontWeight: activeLang.startsWith(l.code) ? 700 : 500,
                       fontSize: '0.875rem',
                     }}
                   >
@@ -392,8 +403,8 @@ export default function Navbar({ onMenuToggle }) {
                 </button>
 
                 {showNotifDropdown && (
-                  <div role="dialog" aria-label="Notifications" className="notif-dropdown" style={{
-                    position: 'absolute', right: 0, top: '100%', marginTop: 8,
+                  <div role="dialog" aria-label={tr("Notifications")} className="notif-dropdown" style={{
+                    position: 'absolute', insetInlineEnd: 0, top: '100%', marginTop: 8,
                     background: 'var(--surface)', border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)', width: 360, boxShadow: 'var(--shadow-lg)',
                     zIndex: 3200, overflow: 'hidden'
@@ -437,9 +448,15 @@ export default function Navbar({ onMenuToggle }) {
                             cursor: n.complaint_id ? 'pointer' : 'default',
                             display: 'flex', gap: 10, alignItems: 'flex-start',
                           }}
-                            onClick={() => { if (n.complaint_id) { navigate(`/complaint/${n.complaint_id}`); setShowNotifDropdown(false); } }}
+                            onClick={() => openNotification(n)}
                             role={n.complaint_id ? 'button' : undefined}
                             tabIndex={n.complaint_id ? 0 : undefined}
+                            onKeyDown={e => {
+                              if (n.complaint_id && ['Enter', ' '].includes(e.key)) {
+                                e.preventDefault();
+                                e.currentTarget.click();
+                              }
+                            }}
                           >
                             {/* Type color dot */}
                             <span style={{
@@ -447,10 +464,10 @@ export default function Navbar({ onMenuToggle }) {
                               background: NOTIF_COLORS[n.type] || '#9EA3B8'
                             }} aria-hidden="true" />
                             <div style={{ flex: 1 }}>
-                              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 2, color: 'var(--text-primary)' }}>{n.title}</div>
-                              <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', opacity: 0.9, lineHeight: 1.4 }}>{n.message}</div>
+                              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: 2, color: 'var(--text-primary)' }}>{notificationTitle(n.title)}</div>
+                              <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', opacity: 0.9, lineHeight: 1.4 }}>{notificationMessage(n.message)}</div>
                               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 6, fontWeight: 500 }}>
-                                {new Date(n.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                {new Date(n.created_at).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })}
                               </div>
                             </div>
                           </div>
@@ -473,7 +490,7 @@ export default function Navbar({ onMenuToggle }) {
                 <button
                   onClick={() => { setShowUserDropdown(!showUserDropdown); setShowNotifDropdown(false); }}
                   aria-expanded={showUserDropdown}
-                  aria-label="User menu"
+                  aria-label={tr("User menu")}
                   className="navbar-user-btn"
                   style={{
                     display: 'flex', alignItems: 'center',
@@ -494,7 +511,7 @@ export default function Navbar({ onMenuToggle }) {
 
                 {showUserDropdown && (
                   <div role="menu" className="user-dropdown" style={{
-                    position: 'absolute', right: 0, top: '100%', marginTop: 8,
+                    position: 'absolute', insetInlineEnd: 0, top: '100%', marginTop: 8,
                     background: 'var(--surface)', border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)', width: 220, boxShadow: 'var(--shadow-lg)',
                     zIndex: 3200, overflow: 'hidden'
@@ -504,7 +521,7 @@ export default function Navbar({ onMenuToggle }) {
                       <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.65)', marginTop: 2 }}>{user.email}</div>
                       {user.role === 'citizen' && (
                         <div style={{ fontSize: '0.75rem', color: '#FFD54F', marginTop: 4, fontWeight: 600 }}>
-                          {BADGE_LABELS[user.badge_level] || 'Newcomer'} — {user.points || 0} pts
+                          {tr(BADGE_LABELS[user.badge_level]) || tr("Newcomer")} — {user.points || 0} {tr("pts")}
                         </div>
                       )}
                     </div>
@@ -548,7 +565,7 @@ export default function Navbar({ onMenuToggle }) {
           {/* Mobile accessibility toggle — hidden on desktop via CSS */}
           <button
             className="mobile-a11y-toggle"
-            aria-label={showA11yBar ? 'Hide accessibility options' : 'Show accessibility options'}
+            aria-label={showA11yBar ? tr("Hide accessibility options") : tr("Show accessibility options")}
             aria-expanded={showA11yBar}
             onClick={() => setShowA11yBar(prev => !prev)}
             style={{ display: 'none' }} /* shown only on mobile via CSS class */

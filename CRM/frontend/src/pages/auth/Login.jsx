@@ -1,3 +1,4 @@
+import { tr } from '../../translate';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -14,13 +15,13 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.email.trim()) { toast.error('Please enter your email'); return; }
-    if (!form.password) { toast.error('Please enter your password'); return; }
+    if (!form.email.trim()) { toast.error(tr("Please enter your email")); return; }
+    if (!form.password) { toast.error(tr("Please enter your password")); return; }
 
     setLoading(true);
     try {
       const result = await login(form.email.trim().toLowerCase(), form.password);
-      toast.success('Welcome back! Login successful');
+      toast.success(tr("Welcome back! Login successful"));
       const redirectMap = {
         citizen: '/dashboard',
         officer: '/officer/dashboard',

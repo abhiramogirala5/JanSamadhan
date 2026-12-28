@@ -20,7 +20,7 @@ const { supabase } = require('../config/supabase');
 class CLIPImageService {
   constructor () {
     this.baseUrl = process.env.CLIP_SERVICE_URL || 'http://localhost:5001';
-    this.timeout = parseInt(process.env.CLIP_SERVICE_TIMEOUT_MS || '15000', 10);
+    this.timeout = parseInt(process.env.CLIP_SERVICE_TIMEOUT_MS || '8000', 10);
     this.isAvailable = false; // updated on first successful health check
 
     // Ping the Python service once at startup (non-blocking)
@@ -32,7 +32,7 @@ class CLIPImageService {
   async _checkHealth () {
     try {
       const res = await axios.get(`${this.baseUrl}/health`, { timeout: 5000 });
-      this.isAvailable = res.data?.status === 'ok';
+      this.isAvailable = res.data?.status === 'ok' && !!res.data.model;
       if (this.isAvailable) {
         console.log(
           `[CLIPService] ✅ Connected — model: ${res.data.model}` +

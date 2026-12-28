@@ -1,3 +1,4 @@
+import { tr, useLocale } from '../../translate';
 import React, { useState } from 'react';
 import { useTextToSpeech, translateText } from '../../hooks/useTextToSpeech';
 
@@ -33,6 +34,7 @@ export default function SpeakButton({
   className = '',
   translate = true,   // set false for already-localized strings (field prompts, classification)
 }) {
+  useLocale();
   const { speak, isSpeaking, isSupported } = useTextToSpeech();
   const [translating, setTranslating] = useState(false);
 
@@ -75,7 +77,7 @@ export default function SpeakButton({
       >
         {icon}
         <span className="speak-btn-label">
-          {busy ? 'Translating…' : isSpeaking ? 'Stop' : label}
+          {busy ? tr("Translating…") : isSpeaking ? tr("Stop") : label}
         </span>
       </button>
     );

@@ -3,14 +3,12 @@ const nlp = require('./nlpService');
 const textIntelligence = require('./textIntelligenceService');
 const hybridEngine = require('./hybridDecisionEngine');
 const geminiValidation = require('./geminiValidationService');
-const imageProcessing = require('./imageProcessingService');
 const huggingface = require('./huggingfaceService');
-const clipImageService = require('./clipImageService'); // CLIP image intelligence (ashraya)
 
 /**
  * Enhanced Classification Orchestrator
  * Coordinates all classification layers while preserving the original rule-based pipeline
- * Executes: Rule-based → HuggingFace → Hybrid → Gemini → Image Processing
+ * Executes: Rule-based → HuggingFace → Hybrid → Gemini
  */
 class EnhancedClassificationOrchestrator {
   constructor() {
@@ -46,18 +44,19 @@ class EnhancedClassificationOrchestrator {
       const modelText = [...new Set([input.title, input.description, input.audio_transcript]
         .filter(Boolean))].join(' ').trim();
       let huggingfaceResult = null;
-      if (this.enableHuggingFaceLayer) {
+      // The optional English classifier must not override Indic-language rules.
+      if (this.enableHuggingFaceLayer && !/[^\x00-\x7f]/.test(modelText)) {
         const complaintText = [input.title, input.description, input.audio_transcript]
           .filter(Boolean)
           .join(' ');
         
         // Get available categories
-        const categories = Object.keys(nlp.categoryPatterns || {});
+        const categories = nlp.categories;
         
         huggingfaceResult = await huggingface.classifyComplaint(complaintText, categories);
         logEntry.huggingfaceClassification = huggingfaceResult;
         
-        console.log(`[HF Classification] ${huggingfaceResult.category} (${(huggingfaceResult.confidence * 100).toFixed(1)}%)`);
+        if (huggingfaceResult?.source === 'fallback') huggingfaceResult = null;
       }
 
       // ─────────────────────────────────────────────────────────────
@@ -96,101 +95,12 @@ class EnhancedClassificationOrchestrator {
       logEntry.severityCalibration = severityCalibration;
 
       // ─────────────────────────────────────────────────────────────
-      // STEP 5: IMAGE PROCESSING LAYER (PREPARE FOR UNIFIED VALIDATION)
-      // ─────────────────────────────────────────────────────────────
-      let imageValidation = null;
-      let primaryImageBase64 = null;
-      let localImageAnalysis = null;
-      let clipRelevance = null; // CLIP zero-shot result (ashraya)
-      
-      if (this.enableImageLayer && input.images && input.images.length > 0) {
-        // Get first image for unified Gemini validation
-        const firstImage = input.images[0];
-        primaryImageBase64 = firstImage.buffer || firstImage;
-        
-        // ── CLIP zero-shot image-text relevance (ashraya branch) ──────────
-        try {
-          if (clipImageService.isAvailable && Buffer.isBuffer(primaryImageBase64)) {
-            clipRelevance = await clipImageService.imageTextRelevance(primaryImageBase64);
-            if (clipRelevance) {
-              console.log(
-                `[CLIP-Orchestrator] Top category: ${clipRelevance.topCategory}` +
-                ` (${(clipRelevance.topScore * 100).toFixed(1)}%)` +
-                ` | Hybrid selected: ${hybrid.finalCategory}`
-              );
-              logEntry.clipRelevance = {
-                topCategory: clipRelevance.topCategory,
-                topScore: clipRelevance.topScore,
-              };
-
-              // If CLIP strongly disagrees with the hybrid category, flag it
-              const clipCatScore = clipRelevance.scores[hybrid.finalCategory] || 0;
-              if (
-                clipRelevance.topScore > 0.60 &&
-                clipRelevance.topCategory !== hybrid.finalCategory &&
-                clipCatScore < 0.35
-              ) {
-                console.log(
-                  `[CLIP-Orchestrator] ⚠️  CLIP suggests "${clipRelevance.topCategory}"` +
-                  ` over "${hybrid.finalCategory}" — flagging for review`
-                );
-                hybrid.requiresManualReview = true;
-                logEntry.clipCategoryMismatch = true;
-              }
-            }
-          }
-        } catch (clipErr) {
-          console.warn('[CLIP-Orchestrator] CLIP relevance failed (non-fatal):', clipErr.message);
-        }
-
-        // Run local image analysis for first image
-        const firstImageAnalysis = await imageProcessing.processImage(
-          primaryImageBase64,
-          hybrid.finalCategory,
-          input.description
-        );
-        localImageAnalysis = firstImageAnalysis;
-        
-        // Process remaining images in parallel (for backup analysis)
-        if (input.images.length > 1) {
-          imageValidation = await Promise.all(
-            input.images.slice(1, 3).map(img =>
-              imageProcessing.processImage(
-                img.buffer || img,
-                hybrid.finalCategory,
-                input.description
-              )
-            )
-          );
-        }
-      }
-
-      // ─────────────────────────────────────────────────────────────
-      // STEP 6: GEMINI UNIFIED VALIDATION (TEXT + IMAGE TOGETHER)
-      // ─────────────────────────────────────────────────────────────
+      // Validate text independently. Attachment checks use the final category in the controller.
       let geminiResult = null;
       if (this.enableGeminiLayer && geminiValidation.isAvailable) {
-        const complaintText = [input.title, input.description].filter(Boolean).join(' ');
-        
-        // 🔴 Unified Gemini call: text + image together (if image available)
-        if (primaryImageBase64 && localImageAnalysis) {
-          console.log('[GeminiUnified] Processing text + image together...');
-          geminiResult = await geminiValidation.validateComplaintWithImage(
-            complaintText,
-            hybrid.finalCategory,
-            primaryImageBase64,
-            localImageAnalysis
-          );
-        } else {
-          console.log('[GeminiText] Processing text only...');
-          geminiResult = await geminiValidation.validateClassification(
-            complaintText,
-            hybrid.finalCategory,
-            severityCalibration.calibratedPriority,
-            ruleBased.keywords
-          );
-        }
-        
+        geminiResult = await geminiValidation.validateClassification(
+          modelText, hybrid.finalCategory, severityCalibration.calibratedPriority, ruleBased.keywords
+        );
         logEntry.geminiValidation = geminiResult;
         
         // 🔴 PRIORITY: Gemini verdict takes precedence
@@ -198,7 +108,7 @@ class EnhancedClassificationOrchestrator {
           const geminiSuggestion = this._normalizeCategory(geminiResult.suggested_category);
           const hasGoodConfidence = geminiResult.category_confidence >= 0.5;
           
-          if (geminiSuggestion && (geminiResult.should_override || hasGoodConfidence || !geminiResult.category_correct)) {
+          if (nlp.hasCategory(geminiSuggestion) && hasGoodConfidence && (geminiSuggestion !== 'other' || ruleBased.category === 'other')) {
             console.log(`[GeminiPriority] Overriding with Gemini suggestion: ${geminiSuggestion} (confidence: ${(geminiResult.category_confidence * 100).toFixed(1)}%)`);
             hybrid.finalCategory = geminiSuggestion;
             hybrid.finalConfidence = geminiResult.category_confidence;
@@ -215,73 +125,15 @@ class EnhancedClassificationOrchestrator {
       }
 
       // ─────────────────────────────────────────────────────────────
-      // Add first image analysis to results if available
-      // ─────────────────────────────────────────────────────────────
-      if (localImageAnalysis) {
-        if (!imageValidation) imageValidation = [];
-        imageValidation.unshift(localImageAnalysis);
-      }
-      
-      // Log image analysis results
-      if (imageValidation && imageValidation.length > 0) {
-        const catInfo = imageProcessing.getCategoryInfo(hybrid.finalCategory);
-        for (let i = 0; i < imageValidation.length; i++) {
-          const imgResult = imageValidation[i];
-          const isMismatch = imgResult.consolidated?.textImageMatch === 'mismatch' || imgResult.match === 'mismatch';
-          
-          if (isMismatch) {
-            console.log(`\n📊 Image Analysis Result: ${imgResult.consolidated?.status || 'MISMATCH'}`);
-            console.log(`Category: ${hybrid.finalCategory}`);
-            console.log(`Department: ${catInfo.dept}`);
-            console.log(`Priority: ${catInfo.priority.toUpperCase()}`);
-            console.log(`Image Confidence: ${(imgResult.consolidated?.overallConfidence * 100).toFixed(1)}%`);
-            console.log(`Department Confidence: ${(imgResult.consolidated?.overallConfidence * 100).toFixed(1)}%`);
-            console.log(`Final Confidence: ${(imgResult.consolidated?.overallConfidence * 100).toFixed(2)}%`);
-            
-            // Show detailed Gemini analysis when there's a mismatch
-            if (imgResult.gemini) {
-              console.log(`\n🔍 Image Analysis Details:`);
-              console.log(`   What's in the image: ${(imgResult.gemini.detectedObjects && imgResult.gemini.detectedObjects.length > 0) 
-                ? imgResult.gemini.detectedObjects.join(', ') 
-                : 'Unable to detect specific objects'}`);
-              
-              if (imgResult.gemini.issues && imgResult.gemini.issues !== 'none') {
-                console.log(`   Issues detected: ${imgResult.gemini.issues}`);
-              }
-              
-              console.log(`   Category match analysis:`);
-              console.log(`   - Matches complaint text: ${imgResult.gemini.categoryMatchesText ? '✅' : '❌'}`);
-              console.log(`   - Matches image content: ${imgResult.gemini.categoryMatchesImage ? '✅' : '❌'}`);
-              
-              if (imgResult.gemini.explanation) {
-                console.log(`   Summary: ${imgResult.gemini.explanation}`);
-              }
-            }
-            
-            console.log(`⚠️ This image may need manual review\n`);
-          } else {
-            console.log(`🖼️  [IMAGE-ANALYSIS] Image #${i + 1} | Status: ${imgResult.consolidated?.status || imgResult.match} | Confidence: ${(imgResult.consolidated?.overallConfidence * 100).toFixed(2)}% | Dept: ${catInfo.dept} | Priority: ${catInfo.priority}`);
-          }
-        }
-        
-        // Check for mismatches
-        const hasMismatch = imageValidation.some(img => img.match === 'mismatch');
-        if (hasMismatch) {
-          hybrid.requiresManualReview = true;
-          logEntry.imageMismatchDetected = true;
-        }
-      }
-
-      // ─────────────────────────────────────────────────────────────
       // FINAL OUTPUT
       // ─────────────────────────────────────────────────────────────
       if (mlBased) {
         if (ruleBased.priority === 'critical') severityCalibration.calibratedPriority = 'critical';
         hybrid.requiresManualReview ||= textIntelligence.needsReview(ruleBased, mlBased);
       }
-      const routing = mlBased
-        ? nlp.routing(hybrid.finalCategory, severityCalibration.calibratedPriority, modelText)
-        : ruleBased;
+      if (!nlp.hasCategory(hybrid.finalCategory)) hybrid.finalCategory = ruleBased.category;
+      if (ruleBased.priority === 'critical') severityCalibration.calibratedPriority = 'critical';
+      const routing = nlp.routing(hybrid.finalCategory, severityCalibration.calibratedPriority, modelText);
       const finalResult = {
         // Core classification
         final_category: hybrid.finalCategory,
@@ -305,7 +157,7 @@ class EnhancedClassificationOrchestrator {
         },
 
         // Enhancement indicators
-        requires_review: Boolean(hybrid.requiresManualReview || imageValidation?.some(img => img.requiresReview)),
+        requires_review: Boolean(hybrid.requiresManualReview || hybrid.finalCategory === 'other'),
         gemini_adjusted: hybrid.geminiAdjusted || false,
         multi_label: multiLabelDecision.multiLabel,
         conflict_detected: hybrid.conflictDetected,
@@ -318,8 +170,8 @@ class EnhancedClassificationOrchestrator {
           semantic: !!mlBased,
           ml: !!mlBased,
           gemini: !!geminiResult,
-          image: !!imageValidation,
-          clip: !!clipRelevance, // CLIP (ashraya branch)
+          image: false,
+          clip: false,
         },
         
         // Detailed insights (optional)
@@ -329,7 +181,7 @@ class EnhancedClassificationOrchestrator {
           ml_based: mlBased,
           hybrid_decision: hybrid,
           gemini_result: geminiResult,
-          image_validation: imageValidation,
+          image_validation: null,
           severity_calibration: severityCalibration
         }
       };

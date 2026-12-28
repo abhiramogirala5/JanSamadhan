@@ -9,15 +9,13 @@ const geminiCache = new NodeCache({ stdTTL: 43200 });
 /**
  * Gemini Validation Service (using official SDK)
  * Uses Google's Gemini API to validate and refine classifications
- * Primary model: gemini-3.6-flash
- * Fallback model: gemini-flash-latest
  */
 class GeminiValidationService {
   constructor() {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.ENABLE_GEMINI_LAYER !== 'false' && process.env.GEMINI_API_KEY;
     this.client = apiKey ? new GoogleGenerativeAI(apiKey) : null;
-    this.primaryModel = 'gemini-3.6-flash';
-    this.fallbackModel = 'gemini-flash-latest';
+    this.primaryModel = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+    this.fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-2.5-flash';
     this.currentModel = this.primaryModel;
     this.isAvailable = !!this.client;
     this.validationStats = { attempts: 0, successes: 0, failures: 0, fallbackUsed: 0 };
@@ -41,7 +39,7 @@ class GeminiValidationService {
       return this._getDefaultValidation(predictedCategory, priority);
     }
 
-    const cacheKey = `gem_${complaintText.substring(0, 50).replace(/\s+/g, '_')}`;
+    const cacheKey = JSON.stringify([complaintText, predictedCategory, priority]);
     const cached = geminiCache.get(cacheKey);
     if (cached) return cached;
 
@@ -358,7 +356,7 @@ Respond ONLY with valid JSON.`;
 
       // Add timeout protection
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini API call timeout')), 30000)
+        setTimeout(() => reject(new Error('Gemini API call timeout')), 12000)
       );
 
       const result = await Promise.race([
@@ -402,7 +400,7 @@ Respond ONLY with valid JSON.`;
         const fallbackModel = this.client.getGenerativeModel({ model: this.fallbackModel });
 
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Gemini API call timeout')), 30000)
+          setTimeout(() => reject(new Error('Gemini API call timeout')), 12000)
         );
 
         const result = await Promise.race([
@@ -468,7 +466,7 @@ Respond ONLY with valid JSON.`;
   async validateComplaintWithImage(complaintText, complaintCategory, imageBase64, localAnalysisResult) {
     this.validationStats.attempts++;
 
-    if (!this.isAvailable || !imageBase64) {
+    if (process.env.ENABLE_GEMINI_LAYER === 'false' || !this.isAvailable || !imageBase64) {
       console.log('[GeminiUnifiedValidation] Skipped (API unavailable)');
       return this._getDefaultUnifiedValidation(complaintCategory, localAnalysisResult);
     }
@@ -535,7 +533,7 @@ Respond ONLY with valid JSON:
         categoryMatchesText: geminiResult.category_matches_text ?? true,
         categoryMatchesImage: geminiResult.category_matches_image ?? true,
         visualDescriptionMatch: geminiResult.visual_description_match || 'uncertain',
-        detectedObjects: geminiResult.objects_in_image || [],
+        detectedObjects: Array.isArray(geminiResult.objects_in_image) ? geminiResult.objects_in_image : [],
         issues: geminiResult.complaint_description_issues || 'none',
         finalValidation: geminiResult.final_validation || 'ambiguous',
         confidence: geminiResult.confidence_score || 0,
@@ -551,12 +549,10 @@ Respond ONLY with valid JSON:
       // Final consolidated judgment
       consolidated: {
         textImageMatch: geminiResult.text_image_match || 'uncertain',
-        overallConfidence: (geminiResult.confidence_score + (localResult?.categoryMatch || 0)) / 2,
-        categoryValid: (geminiResult.category_matches_text && geminiResult.category_matches_image),
-        requiresReview: geminiResult.final_validation === 'suspicious' ||
-          geminiResult.text_image_coherence < 0.6 ||
-          (geminiResult.text_image_match === 'mismatch'),
-        complaintImageAlignment: geminiResult.text_image_coherence,
+        overallConfidence: Number(geminiResult.confidence_score) || 0,
+        categoryValid: Boolean(geminiResult.category_matches_text && geminiResult.category_matches_image),
+        requiresReview: this._determineUnifiedStatus(geminiResult) !== 'VERIFIED',
+        complaintImageAlignment: Number(geminiResult.text_image_coherence) || 0,
         status: this._determineUnifiedStatus(geminiResult, localResult),
         reasoning: `Text-Image Coherence: ${(geminiResult.text_image_coherence * 100).toFixed(1)}% | ` +
           `Category Valid: ${geminiResult.category_matches_text && geminiResult.category_matches_image ? 'Yes' : 'No'} | ` +
@@ -571,13 +567,12 @@ Respond ONLY with valid JSON:
    * Determine unified validation status
    */
   _determineUnifiedStatus(geminiResult, localResult) {
-    if (geminiResult.final_validation === 'valid' && geminiResult.text_image_coherence > 0.8) {
-      return 'VERIFIED';
-    } else if (geminiResult.final_validation === 'suspicious' || geminiResult.text_image_match === 'mismatch') {
-      return 'MISMATCH';
-    } else {
-      return 'UNCERTAIN';
-    }
+    if (geminiResult.text_image_match === 'mismatch' || geminiResult.visual_description_match === 'mismatch' ||
+        geminiResult.final_validation === 'suspicious') return 'MISMATCH';
+    if (geminiResult.final_validation === 'valid' && geminiResult.text_image_match === 'match' &&
+        geminiResult.category_matches_text === true && geminiResult.category_matches_image === true &&
+        geminiResult.text_image_coherence > 0.8) return 'VERIFIED';
+    return 'UNCERTAIN';
   }
 
   /**
@@ -598,10 +593,10 @@ Respond ONLY with valid JSON:
 
       consolidated: {
         textImageMatch: 'uncertain',
-        overallConfidence: 0.5,
-        categoryValid: true,
+        overallConfidence: 0,
+        categoryValid: false,
         requiresReview: true,
-        complaintImageAlignment: 0.5,
+        complaintImageAlignment: 0,
         status: 'ATTACHED',
         reasoning: 'Image attached (AI Vision verification offline)'
       }

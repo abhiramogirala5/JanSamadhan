@@ -11,14 +11,11 @@ const { authenticate, authorize, optionalAuth } = require('../middleware/auth');
 // ── Multer Setup for Image Uploads ─────────────────────────────────
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only images allowed'));
-    }
-  }
+  limits: { fileSize: require('../services/complaintPhotos').maxBytes, files: 1 }
+});
+const parsePhoto = (req, res, next) => upload.single('image')(req, res, error => {
+  if (error) return res.status(400).json({ error: 'Please upload one photo up to 5 MB.' });
+  next();
 });
 
 // ── Auth ──────────────────────────────────────────────────────────
@@ -31,7 +28,7 @@ router.put('/auth/change-password', authenticate, authCtrl.changePassword);
 // ── NLP Preview ───────────────────────────────────────────────────
 router.post('/nlp/preview', complaintsCtrl.previewClassification);
 router.post('/nlp/generate-title', complaintsCtrl.generateTitle);
-router.post('/image/analyze', upload.single('image'), complaintsCtrl.analyzeImage);
+router.post('/image/analyze', parsePhoto, complaintsCtrl.analyzeImage);
 router.get('/health/gemini', (req, res) => {
   const geminiSvc = require('../services/geminiValidationService');
   geminiSvc.healthCheck().then(result => res.json(result));

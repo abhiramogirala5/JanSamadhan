@@ -1,3 +1,6 @@
+import { tr } from '../../translate';
+import { LANG_OPTIONS } from '../../languages';
+import { useLanguage } from '../../context/LanguageContext';
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { authAPI, locationAPI } from '../../services/api';
@@ -22,6 +25,7 @@ const GOVT_BADGES = (t) => [
 
 export default function Profile() {
   const { t } = useTranslation();
+  const { activeLang, setActiveLang } = useLanguage();
   const { user, updateUser, refreshProfile } = useAuthStore();
   const [tab, setTab] = useState('profile');
   const [states, setStates] = useState([]);
@@ -31,7 +35,7 @@ export default function Profile() {
     phone: user?.phone || '',
     address: user?.address || '',
     pincode: user?.pincode || '',
-    preferred_language: user?.preferred_language || 'en',
+    preferred_language: activeLang.split('-')[0],
     state_id: user?.state_id || '',
     district_id: user?.district_id || '',
   });
@@ -43,12 +47,19 @@ export default function Profile() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setDistricts([]);
     if (profileForm.state_id) {
-      locationAPI.getDistricts(profileForm.state_id).then(r => setDistricts(r.districts || []));
-    } else {
-      setDistricts([]);
+      locationAPI.getDistricts(profileForm.state_id)
+        .then(res => { if (active) setDistricts(res.districts || []); })
+        .catch(err => { if (active) toast.error(err.message); });
     }
+    return () => { active = false; };
   }, [profileForm.state_id]);
+
+  useEffect(() => {
+    setProfileForm(prev => ({ ...prev, preferred_language: activeLang.split('-')[0] }));
+  }, [activeLang]);
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
@@ -56,8 +67,9 @@ export default function Profile() {
     try {
       const res = await authAPI.updateProfile(profileForm);
       updateUser(res.user);
+      setActiveLang(profileForm.preferred_language);
       await refreshProfile(); // re-fetch full profile including state/district names
-      toast.success('Profile updated successfully');
+      toast.success(tr("Profile updated successfully"));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -68,11 +80,11 @@ export default function Profile() {
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      toast.error('New passwords do not match');
+      toast.error(tr("New passwords do not match"));
       return;
     }
     if (passwordForm.newPassword.length < 6) {
-      toast.error('Password must be at least 6 characters');
+      toast.error(tr("Password must be at least 6 characters"));
       return;
     }
     setSaving(true);
@@ -81,7 +93,7 @@ export default function Profile() {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword
       });
-      toast.success('Password changed successfully');
+      toast.success(tr("Password changed successfully"));
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err) {
       toast.error(err.message);
@@ -197,7 +209,7 @@ export default function Profile() {
                   {badge.label}
                 </div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  {badge.minPts} pts
+                  {badge.minPts} {tr("pts")}
                 </div>
               </div>
             );
@@ -230,7 +242,7 @@ export default function Profile() {
 
             <div className="form-group">
               <label className="form-label">{t('register.address_loc', 'Address')}</label>
-              <textarea className="form-control" rows={2} value={profileForm.address}
+              <textarea className="form-control" rows={2} maxLength={50} value={profileForm.address}
                 onChange={e => setProfileForm(p => ({ ...p, address: e.target.value }))}
                 placeholder={t('register.address_ph', 'Your full address')} />
             </div>
@@ -245,33 +257,26 @@ export default function Profile() {
                 <label className="form-label">{t('register.pref_lang', 'Preferred Language')}</label>
                 <select className="form-control" value={profileForm.preferred_language}
                   onChange={e => setProfileForm(p => ({ ...p, preferred_language: e.target.value }))}>
-                  <option value="en">English</option>
-                  <option value="hi">हिंदी (Hindi)</option>
-                  <option value="te">తెలుగు (Telugu)</option>
-                  <option value="ta">தமிழ் (Tamil)</option>
-                  <option value="mr">मराठी (Marathi)</option>
-                  <option value="kn">ಕನ್ನಡ (Kannada)</option>
-                  <option value="gu">ગુજરાતી (Gujarati)</option>
-                  <option value="bn">বাংলা (Bengali)</option>
+                  {LANG_OPTIONS.map(l => <option key={l.code} value={l.code}>{l.full}</option>)}
                 </select>
               </div>
             </div>
 
             <div className="grid-2" style={{ gap: 14 }}>
               <div className="form-group">
-                <label className="form-label">State</label>
+                <label className="form-label">{tr("State")}</label>
                 <select className="form-control" value={profileForm.state_id}
                   onChange={e => setProfileForm(p => ({ ...p, state_id: e.target.value, district_id: '' }))}>
-                  <option value="">Select State</option>
+                  <option value="">{tr("Select State")}</option>
                   {states.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">District</label>
+                <label className="form-label">{tr("District")}</label>
                 <select className="form-control" value={profileForm.district_id}
                   onChange={e => setProfileForm(p => ({ ...p, district_id: e.target.value }))}
                   disabled={!profileForm.state_id}>
-                  <option value="">Select District</option>
+                  <option value="">{tr("Select District")}</option>
                   {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
               </div>

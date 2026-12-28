@@ -1,3 +1,5 @@
+import { dateLocale, categoryLabel, tr, useLocale } from '../../translate';
+import { readPhotos } from '../../services/photos';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -36,6 +38,7 @@ const CATEGORY_ICONS = {
 const PRIORITY_COLORS = { critical: '#B71C1C', high: '#E65100', medium: '#F57F17', low: '#33691E' };
 
 export default function GovtPortal() {
+  useLocale();
   const { user, refreshProfile } = useAuthStore();
   const navigate = useNavigate();
   const fileInputRef = useRef();
@@ -58,18 +61,18 @@ export default function GovtPortal() {
     setLoading(true);
     try {
       const params = { ...filters, limit: 20 };
-      // Officer always sees only their dept + district
-      if (user?.department_id) params.department_id = user.department_id;
-      if (user?.district_id) params.district_id = user.district_id;
+      // The server limits officer access by department and state.
+      if (user?.role === 'officer' && user.department_id) params.department_id = user.department_id;
+
       const res = await api.get('/complaints', { params });
       setComplaints(res.complaints || []);
       setPagination(res.pagination || {});
     } catch (err) {
-      toast.error('Failed to load complaints');
+      toast.error(tr("Failed to load complaints"));
     } finally {
       setLoading(false);
     }
-  }, [filters, activeTab]);
+  }, [filters, activeTab, user?.department_id, user?.role]);
 
   useEffect(() => {
     if (activeTab !== 'leaderboard') loadComplaints();
@@ -89,26 +92,24 @@ export default function GovtPortal() {
     if (activeTab === 'leaderboard') loadLeaderboard();
   }, [activeTab]);
 
-  const setFilter = (k, v) => setFilters(prev => ({ ...prev, [k]: v, page: 1 }));
+  const setFilter = (k, v) => setFilters(prev => ({ ...prev, [k]: v, page: k === 'page' ? v : 1 }));
 
-  const handleCompletionImageUpload = (e) => {
-    const files = Array.from(e.target.files);
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onload = e => setCompletionImages(prev => [...prev, e.target.result]);
-      reader.readAsDataURL(file);
-    });
+  const handleCompletionImageUpload = async (e) => {
+    try {
+      const photos = await readPhotos(e.target, completionImages.length);
+      setCompletionImages(prev => [...prev, ...photos]);
+    } catch (err) { toast.error(err.message); }
   };
 
   const handleUpdate = async (e) => {
     e.preventDefault();
-    if (!updateForm.status) { toast.error('Please select a status'); return; }
+    if (!updateForm.status) { toast.error(tr("Please select a status")); return; }
     if ((updateForm.status === 'resolved' || updateForm.status === 'closed') && completionImages.length === 0) {
-      toast.error('Please upload at least one completion photo to close this complaint');
+      toast.error(tr("Please upload at least one completion photo to close this complaint"));
       return;
     }
     if ((updateForm.status === 'resolved' || updateForm.status === 'closed') && !updateForm.notes?.trim()) {
-      toast.error('Please add resolution notes');
+      toast.error(tr("Please add resolution notes"));
       return;
     }
     setUpdating(true);
@@ -117,7 +118,7 @@ export default function GovtPortal() {
         ...updateForm,
         proof_images: completionImages
       });
-      toast.success('Complaint updated successfully');
+      toast.success(tr("Complaint updated successfully"));
       setSelected(null);
       setUpdateForm({ status: '', notes: '', rejection_reason: '' });
       setCompletionImages([]);
@@ -137,11 +138,11 @@ export default function GovtPortal() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">🏛️ Government Portal</h1>
+          <h1 className="page-title">{tr("🏛️ Government Portal")}</h1>
           <p className="page-subtitle">
-            {user?.department?.name || 'Department'} |
+            {user?.departments?.name || tr("Department")} |
             <span style={{ color: 'var(--success)', fontWeight: 700, marginLeft: 6 }}>
-              🏅 {user?.govt_points || 0} pts · {user?.complaints_resolved || 0} resolved
+              🏅 {user?.govt_points || 0} {tr("pts ·")} {user?.complaints_resolved || 0} {tr("resolved")}
             </span>
           </p>
         </div>
@@ -150,10 +151,10 @@ export default function GovtPortal() {
       {/* Tabs */}
       <div className="tabs">
         <button className={`tab ${activeTab === 'my_dept' ? 'active' : ''}`} onClick={() => setActiveTab('my_dept')}>
-          📋 My Department Queue
+          {tr("📋 My Department Queue")}
         </button>
         <button className={`tab ${activeTab === 'leaderboard' ? 'active' : ''}`} onClick={() => setActiveTab('leaderboard')}>
-          🏆 Department Leaderboard
+          {tr("🏆 Department Leaderboard")}
         </button>
       </div>
 
@@ -163,46 +164,46 @@ export default function GovtPortal() {
 
           {/* Filters */}
           <div className="filter-bar">
-            <input className="form-control" placeholder="🔍 Search complaints..." value={filters.search}
+            <input className="form-control" placeholder={tr("🔍 Search complaints...")} value={filters.search}
               onChange={e => setFilter('search', e.target.value)} style={{ flex: 2, minWidth: 180 }} />
             <select className="form-control" value={filters.status} onChange={e => setFilter('status', e.target.value)}>
-              <option value="">All Statuses</option>
+              <option value="">{tr("All Statuses")}</option>
               {['pending', 'assigned', 'in_progress', 'escalated', 'resolved', 'rejected', 'closed'].map(s => (
-                <option key={s} value={s}>{s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>
+                <option key={s} value={s}>{categoryLabel(s)}</option>
               ))}
             </select>
             <select className="form-control" value={filters.priority} onChange={e => setFilter('priority', e.target.value)}>
-              <option value="">All Priorities</option>
-              {['critical', 'high', 'medium', 'low'].map(p => <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>)}
+              <option value="">{tr("All Priorities")}</option>
+              {['critical', 'high', 'medium', 'low'].map(p => <option key={p} value={p}>{categoryLabel(p)}</option>)}
             </select>
             <select className="form-control" value={filters.category} onChange={e => setFilter('category', e.target.value)}>
-              <option value="">All Categories</option>
+              <option value="">{tr("All Categories")}</option>
               {Object.entries(CATEGORY_ICONS).map(([k, v]) => (
-                <option key={k} value={k}>{v} {k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>
+                <option key={k} value={k}>{v} {categoryLabel(k)}</option>
               ))}
             </select>
-            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: '', category: '', priority: '', search: '', page: 1 })}>Clear</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: '', category: '', priority: '', search: '', page: 1 })}>{tr("Clear")}</button>
           </div>
 
           {/* Stats bar */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <span style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: '4px 14px', fontSize: '0.78rem', fontWeight: 600 }}>Total: {pagination.total}</span>
+            <span style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: '4px 14px', fontSize: '0.78rem', fontWeight: 600 }}>{tr("Total:")} {pagination.total}</span>
           </div>
 
           {loading ? (
             <div style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-              <div className="loading-spinner" style={{ margin: '0 auto 12px' }} />Loading complaints...
+              <div className="loading-spinner" style={{ margin: '0 auto 12px' }} />{tr("Loading complaints...")}
             </div>
           ) : complaints.length === 0 ? (
-            <div className="card"><div className="empty-state"><div className="empty-state-icon">🎉</div><h3 className="empty-state-title">No complaints found</h3></div></div>
+            <div className="card"><div className="empty-state"><div className="empty-state-icon">🎉</div><h3 className="empty-state-title">{tr("No complaints found")}</h3></div></div>
           ) : (
             <div className="card" style={{ padding: 0 }}>
               <div className="table-container">
                 <table>
                   <thead><tr>
-                    <th>Ticket</th><th>Title & Department</th><th>Category</th>
-                    <th>Priority</th><th>Status</th><th>Location</th>
-                    <th>SLA</th><th>Actions</th>
+                    <th>{tr("Ticket")}</th><th>{tr("Title & Department")}</th><th>{tr("Category")}</th>
+                    <th>{tr("Priority")}</th><th>{tr("Status")}</th><th>{tr("Location")}</th>
+                    <th>{tr("SLA")}</th><th>{tr("Actions")}</th>
                   </tr></thead>
                   <tbody>
                     {complaints.map(c => {
@@ -212,21 +213,21 @@ export default function GovtPortal() {
                         <tr key={c.id} style={{ background: isSLABreached ? '#FFF3E0' : 'transparent' }}>
                           <td>
                             <span className="ticket-badge" style={{ cursor: 'pointer' }} onClick={() => navigate(`/complaint/${c.id}`)}>#{c.ticket_number}</span>
-                            {isSLABreached && <div style={{ fontSize: '0.65rem', color: 'var(--danger)', fontWeight: 700 }}>⚠️ SLA Breached</div>}
-                            {c.escalation_level > 0 && <div style={{ fontSize: '0.65rem', color: '#C2185B', fontWeight: 700 }}>🔺 Escalated L{c.escalation_level}</div>}
+                            {isSLABreached && <div style={{ fontSize: '0.65rem', color: 'var(--danger)', fontWeight: 700 }}>{tr("⚠️ SLA Breached")}</div>}
+                            {c.escalation_level > 0 && <div style={{ fontSize: '0.65rem', color: '#C2185B', fontWeight: 700 }}>{tr("🔺 Escalated L")}{c.escalation_level}</div>}
                           </td>
                           <td style={{ maxWidth: 200 }}>
                             <div style={{ fontWeight: 600, fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', color: 'var(--primary)' }} onClick={() => navigate(`/complaint/${c.id}`)}>
                               {c.title}
                             </div>
                             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                              🏢 {c.department_name || c.department_code || 'Unassigned'}
-                              {!isMyDept && <span style={{ color: 'var(--warning)', marginLeft: 4 }}>⚡ Other dept</span>}
+                              🏢 {tr(c.departments?.name) || c.department_name || c.department_code || tr('Unassigned')}
+                              {!isMyDept && <span style={{ color: 'var(--warning)', marginLeft: 4 }}>{tr("⚡ Other dept")}</span>}
                             </div>
-                            {c.duplicate_count > 0 && <span style={{ fontSize: '0.68rem', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 4, padding: '1px 5px' }}>🔗 {c.duplicate_count} reports</span>}
+                            {c.duplicate_count > 0 && <span style={{ fontSize: '0.68rem', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: 4, padding: '1px 5px' }}>🔗 {c.duplicate_count} {tr("reports")}</span>}
                           </td>
                           <td style={{ fontSize: '0.8rem' }}>
-                            {CATEGORY_ICONS[c.category]} {c.category?.replace(/_/g, ' ')}
+                            {CATEGORY_ICONS[c.category]} {categoryLabel(c.category)}
                           </td>
                           <td><PriorityBadge priority={c.priority} /></td>
                           <td><StatusBadge status={c.status} /></td>
@@ -236,18 +237,18 @@ export default function GovtPortal() {
                           <td style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
                             {c.sla_deadline ? (
                               <div style={{ color: isSLABreached ? 'var(--danger)' : 'var(--text-muted)' }}>
-                                {new Date(c.sla_deadline).toLocaleDateString('en-IN')}
-                                {c.sla_hours_assigned && <div style={{ fontSize: '0.65rem' }}>{c.sla_hours_assigned}h SLA</div>}
+                                {new Date(c.sla_deadline).toLocaleDateString(dateLocale())}
+                                {c.sla_hours_assigned && <div style={{ fontSize: '0.65rem' }}>{c.sla_hours_assigned}{tr("h SLA")}</div>}
                               </div>
                             ) : '—'}
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: 4 }}>
-                              <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/complaint/${c.id}`)}>View</button>
+                              <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/complaint/${c.id}`)}>{tr("View")}</button>
                               {(isMyDept || isAdmin) && !['resolved', 'closed', 'rejected'].includes(c.status) && (
                                 <button className="btn btn-primary btn-sm"
                                   onClick={() => { setSelected(c); setUpdateForm({ status: '', notes: '', rejection_reason: '' }); setCompletionImages([]); }}>
-                                  Update
+                                  {tr("Update")}
                                 </button>
                               )}
                             </div>
@@ -265,7 +266,7 @@ export default function GovtPortal() {
           {pagination.totalPages > 1 && (
             <div className="pagination">
               <button className="pagination-btn" onClick={() => setFilter('page', filters.page - 1)} disabled={filters.page <= 1}>‹</button>
-              <span style={{ padding: '0 12px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Page {filters.page} of {pagination.totalPages}</span>
+              <span style={{ padding: '0 12px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>{tr("Page")} {filters.page} {tr("of")} {pagination.totalPages}</span>
               <button className="pagination-btn" onClick={() => setFilter('page', filters.page + 1)} disabled={filters.page >= pagination.totalPages}>›</button>
             </div>
           )}
@@ -276,16 +277,16 @@ export default function GovtPortal() {
       {activeTab === 'leaderboard' && (
         <div>
           <div style={{ background: 'linear-gradient(135deg, #1B5E20, #2E7D32)', borderRadius: 'var(--radius)', padding: '14px 20px', marginBottom: 16, color: 'white' }}>
-            <div style={{ fontWeight: 700, fontSize: '1rem' }}>👮 {user?.departments?.name || 'Department'} — Officer Rankings</div>
+            <div style={{ fontWeight: 700, fontSize: '1rem' }}>👮 {user?.departments?.name || tr("Department")} {tr("— Officer Rankings")}</div>
             <div style={{ fontSize: '0.82rem', opacity: 0.85, marginTop: 4 }}>
-              🏆 Rankings based on: Complaints resolved × Priority multiplier (Critical=25pts, High=20, Medium=15, Low=10) — Current month
+              {tr("🏆 Rankings based on: Complaints resolved × Priority multiplier (Critical=25pts, High=20, Medium=15, Low=10) — Current month")}
             </div>
           </div>
 
           {lbLoading ? (
-            <div style={{ textAlign: 'center', padding: 40 }}><div className="loading-spinner" style={{ margin: '0 auto 12px' }} />Loading rankings...</div>
+            <div style={{ textAlign: 'center', padding: 40 }}><div className="loading-spinner" style={{ margin: '0 auto 12px' }} />{tr("Loading rankings...")}</div>
           ) : leaderboard.data.length === 0 ? (
-            <div className="card"><div className="empty-state"><div className="empty-state-icon">📊</div><h3 className="empty-state-title">No data yet for this level</h3><p className="empty-state-desc">Rankings appear after complaints are resolved</p></div></div>
+            <div className="card"><div className="empty-state"><div className="empty-state-icon">📊</div><h3 className="empty-state-title">{tr("No data yet for this level")}</h3><p className="empty-state-desc">{tr("Rankings appear after complaints are resolved")}</p></div></div>
           ) : (
             <div>
               {leaderboard.data.map((item, i) => (
@@ -296,13 +297,13 @@ export default function GovtPortal() {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{item.entity_name}</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                      🏢 {item.department_name} · ✅ {item.complaints_resolved} resolved this month
+                      🏢 {item.department_name} · ✅ {item.complaints_resolved} {tr("resolved this month")}
                     </div>
                     {item.district_name && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>📍 {item.district_name}</div>}
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800, color: 'var(--warning)' }}>{item.points_earned}</div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>points</div>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{tr("points")}</div>
                   </div>
                 </div>
               ))}
@@ -314,9 +315,9 @@ export default function GovtPortal() {
       {/* ===== UPDATE MODAL with completion photo ===== */}
       <Modal isOpen={!!selected} onClose={() => setSelected(null)} title={`Update: #${selected?.ticket_number}`}
         footer={<>
-          <button className="btn btn-ghost" onClick={() => setSelected(null)}>Cancel</button>
+          <button className="btn btn-ghost" onClick={() => setSelected(null)}>{tr("Cancel")}</button>
           <button className="btn btn-primary" onClick={handleUpdate} disabled={updating}>
-            {updating ? 'Updating...' : '✅ Update Status'}
+            {updating ? tr('Updating...') : tr('✅ Update Status')}
           </button>
         </>}>
         {selected && (
@@ -324,7 +325,7 @@ export default function GovtPortal() {
             <div style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: '0.85rem' }}>
               <strong>{selected.title}</strong>
               <div style={{ color: 'var(--text-muted)', marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                Current: <StatusBadge status={selected.status} /> <PriorityBadge priority={selected.priority} />
+                {tr("Current:")} <StatusBadge status={selected.status} /> <PriorityBadge priority={selected.priority} />
               </div>
               {selected.dept_routing_reason && (
                 <div style={{ fontSize: '0.75rem', color: 'var(--info)', marginTop: 4 }}>ℹ️ {selected.dept_routing_reason}</div>
@@ -332,34 +333,34 @@ export default function GovtPortal() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">New Status <span className="required">*</span></label>
+              <label className="form-label">{tr("New Status")} <span className="required">*</span></label>
               <select className="form-control" value={updateForm.status} onChange={e => setUpdateForm(p => ({ ...p, status: e.target.value }))}>
-                <option value="">Select status</option>
-                {selected.status === 'pending' && <option value="assigned">📌 Assigned — Taking up</option>}
-                {['pending', 'assigned'].includes(selected.status) && <option value="in_progress">🔄 In Progress — Work started</option>}
-                <option value="resolved">✅ Resolved / Completed</option>
-                <option value="rejected">❌ Rejected — Not valid</option>
-                <option value="escalated">🔺 Escalate to Higher Authority</option>
+                <option value="">{tr("Select status")}</option>
+                {selected.status === 'pending' && <option value="assigned">{tr("📌 Assigned — Taking up")}</option>}
+                {['pending', 'assigned', 'escalated', 'reopened'].includes(selected.status) && <option value="in_progress">{tr("🔄 In Progress — Work started")}</option>}
+                <option value="resolved">{tr("✅ Resolved / Completed")}</option>
+                <option value="rejected">{tr("❌ Rejected — Not valid")}</option>
+                <option value="escalated">{tr("🔺 Escalate to Higher Authority")}</option>
               </select>
             </div>
 
             {(updateForm.status === 'resolved' || updateForm.status === 'closed') && (
               <>
                 <div className="form-group">
-                  <label className="form-label">Work Done / Resolution Notes <span className="required">*</span></label>
-                  <textarea className="form-control" placeholder="What work was done? Be specific — e.g., 'Pothole filled with bitumen and levelled on 20 March 2026 by contractor XYZ'" value={updateForm.notes} onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))} rows={3} />
+                  <label className="form-label">{tr("Work Done / Resolution Notes")} <span className="required">*</span></label>
+                  <textarea className="form-control" placeholder={tr("What work was done? Be specific — e.g., 'Pothole filled with bitumen and levelled on 20 March 2026 by contractor XYZ'")} value={updateForm.notes} onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))} rows={3} />
                 </div>
 
                 {/* COMPLETION PHOTO — MANDATORY */}
                 <div className="form-group">
-                  <label className="form-label">Completion Photos <span className="required">* (Required to close)</span></label>
+                  <label className="form-label">{tr("Completion Photos")} <span className="required">{tr("* (Required to close)")}</span></label>
                   <div style={{ background: 'var(--warning-bg)', border: '2px dashed var(--warning)', borderRadius: 'var(--radius-sm)', padding: 16, textAlign: 'center', cursor: 'pointer', marginBottom: 8 }}
                     onClick={() => fileInputRef.current?.click()}>
                     <div style={{ fontSize: '1.5rem' }}>📸</div>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--warning)', fontWeight: 700 }}>Upload photos of completed work (mandatory)</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>Before/after photos show accountability</div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--warning)', fontWeight: 700 }}>{tr("Upload photos of completed work (mandatory)")}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>{tr("Before/after photos show accountability")}</div>
                   </div>
-                  <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/*" multiple onChange={handleCompletionImageUpload} />
+                  <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/jpeg,image/png,image/webp" multiple onChange={handleCompletionImageUpload} />
                   {completionImages.length > 0 && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       {completionImages.map((img, i) => (
@@ -372,27 +373,27 @@ export default function GovtPortal() {
                     </div>
                   )}
                   {completionImages.length === 0 && (
-                    <div style={{ color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 600 }}>⚠️ At least 1 photo required to resolve complaint</div>
+                    <div style={{ color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 600 }}>{tr("⚠️ At least 1 photo required to resolve complaint")}</div>
                   )}
                 </div>
 
                 <div style={{ background: 'var(--success-bg)', borderRadius: 6, padding: '8px 10px', fontSize: '0.78rem', color: 'var(--success)', marginBottom: 8 }}>
-                  🏅 You will earn {selected.priority === 'critical' ? 25 : selected.priority === 'high' ? 20 : selected.priority === 'medium' ? 15 : 10} points for resolving this {selected.priority} priority complaint!
+                  {tr("🏅 You will earn")} {selected.priority === 'critical' ? 25 : selected.priority === 'high' ? 20 : selected.priority === 'medium' ? 15 : 10} {tr("points for resolving this")} {selected.priority} {tr("priority complaint!")}
                 </div>
               </>
             )}
 
             {updateForm.status === 'rejected' && (
               <div className="form-group">
-                <label className="form-label">Rejection Reason <span className="required">*</span></label>
-                <textarea className="form-control" placeholder="Why is this complaint being rejected?" value={updateForm.rejection_reason} onChange={e => setUpdateForm(p => ({ ...p, rejection_reason: e.target.value }))} rows={3} />
+                <label className="form-label">{tr("Rejection Reason")} <span className="required">*</span></label>
+                <textarea className="form-control" placeholder={tr("Why is this complaint being rejected?")} value={updateForm.rejection_reason} onChange={e => setUpdateForm(p => ({ ...p, rejection_reason: e.target.value }))} rows={3} />
               </div>
             )}
 
             {updateForm.status === 'in_progress' && (
               <div className="form-group">
-                <label className="form-label">Update Notes</label>
-                <textarea className="form-control" placeholder="What work is being done / expected completion date..." value={updateForm.notes} onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))} rows={2} />
+                <label className="form-label">{tr("Update Notes")}</label>
+                <textarea className="form-control" placeholder={tr("What work is being done / expected completion date...")} value={updateForm.notes} onChange={e => setUpdateForm(p => ({ ...p, notes: e.target.value }))} rows={2} />
               </div>
             )}
           </div>

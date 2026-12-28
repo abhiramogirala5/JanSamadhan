@@ -4,10 +4,10 @@ const tokenizer = new natural.WordTokenizer();
 const stemmer   = natural.PorterStemmer;
 
 const PATTERNS = {
-  roads:            { kw: ['road','pothole','street damage','broken street','street broken','highway','bridge','flyover','footpath','pavement','tar','asphalt','crack','broken road','speed breaker','lane','avenue','damaged','unsafe road','sarak','sadak','gaddha','pul','veedhi','rastu','गली','सड़क','पुल','फुटपाथ','टूटी सड़क','गड्ढा','क्षतिग्रस्त'], rx: [/pot\s*hole/i,/broken\s*road/i,/road\s*(damage|repair|block|crack|dangerous|unsafe)/i,/bridge\s*(collapse|damage)/i,/street\s*(damage|crack|broken|hole|uneven)/i], w: 1.2 },
+  roads:            { kw: ['road','pothole','street damage','broken street','street broken','highway','bridge','flyover','footpath','pavement','tar','asphalt','crack','broken road','speed breaker','lane','avenue','damaged','unsafe road','sarak','sadak','gaddha','pul','veedhi','rastu','सड़क','पुल','फुटपाथ','टूटी सड़क','गड्ढा','क्षतिग्रस्त'], rx: [/pot\s*hole/i,/broken\s*road/i,/road\s*(damage|repair|block|crack|dangerous|unsafe)/i,/bridge\s*(collapse|damage)/i,/street\s*(damage|crack|broken|hole|uneven)/i], w: 1.2 },
   water_supply:     { kw: ['water','pipeline','pipe','leak','tap','borewell','contaminated','no water','water shortage','pani','paani','neer','jala','water board','bore','motor','sump','पानी','नल','बोरवेल','पाइप','रिसाव','पानी की कमी'], rx: [/water\s*(supply|shortage|cut|leak)/i,/no\s*water/i,/pipe\s*(burst|leak|broken)/i,/contaminated\s*water/i], w: 1.0 },
   electricity:      { kw: ['electricity','power','current','electric','transformer','pole','wire','sparking','power cut','outage','voltage','bijli','live wire','fuse','lineman','बिजली','करंट','खंभा','तार','विद्युत','लाइन'], rx: [/power\s*(cut|outage|failure)/i,/no\s*(electricity|power|current)/i,/electric\s*(pole|wire|shock)/i,/live\s*wire/i], w: 1.0 },
-  waste_management: { kw: ['garbage','waste','trash','dump','dustbin','litter','dirty','stinking','smell','collection','sweeping','kachra','ganda','safai','dead animal','कचरा','गंदगी','कूड़ा','सफाई','गली'], rx: [/garbage\s*(not|collection|dump|overflow)/i,/not\s*swept/i,/dead\s*animal/i], w: 1.0 },
+  waste_management: { kw: ['garbage','waste','trash','dump','dustbin','litter','dirty','stinking','smell','collection','sweeping','kachra','ganda','safai','dead animal','कचरा','गंदगी','कूड़ा','सफाई'], rx: [/garbage\s*(not|collection|dump|overflow)/i,/not\s*swept/i,/dead\s*animal/i], w: 1.0 },
   drainage:         { kw: ['drain','drainage','blocked','clog','flood','waterlogging','overflow','manhole','open drain','sewer','sewerage','nali','naala','stagnant water','नाली','सीवर','पानी भरा','जलभराव'], rx: [/drain\s*(blocked|clog|overflow)/i,/water\s*(logging|stagnant|flood)/i,/manhole\s*(open|broken)/i], w: 1.0 },
   infrastructure:   { kw: ['building','structure','wall','roof','ceiling','collapse','crack','dangerous','unsafe','encroachment','railing','public toilet','मकान','दीवार','छत','खतरनाक','टूटा हुआ'], rx: [/building\s*(collapse|crack|dangerous)/i,/wall\s*(broken|fallen)/i,/encroachment/i], w: 0.9 },
   parks:            { kw: ['park','garden','playground','bench','swing','slide','grass','overgrown','fallen tree','bagh','udyan','पार्क','बाग','पेड़','खेल का मैदान','घास'], rx: [/park\s*(dirty|broken|maintenance)/i,/tree\s*(fallen|dangerous|blocking)/i], w: 0.9 },
@@ -18,6 +18,8 @@ const PATTERNS = {
   street_lights:    { kw: ['street light','streetlight','street lamp','streetlamp','lamp post','light not working','bulb fused','lamp broken','no light at night','सड़क की बत्ती','लैंप','अंधेरा','dark at night'], rx: [/street\s*light\s*(not|broken|off|fused|out|dark)/i,/lamp\s*(broken|not|fused|out)/i,/light\s*not\s*(working|on)/i], w: 1.0 },
   noise_pollution:  { kw: ['noise','loud','loudspeaker','music','honking','disturbing','disturbance','DJ','शोर','लाउड','संगीत','तेज आवाज'], rx: [/noise\s*(pollution|disturbance)/i,/loud\s*(music|speaker)/i], w: 0.8 }
 };
+
+const indicKeywords = require('./indicKeywords');
 
 const DEPT = {
   roads:            { code:'GHMC',    name:'Greater Hyderabad Municipal Corporation (GHMC)',   reason:'Roads, bridges and infrastructure managed by GHMC' },
@@ -39,14 +41,15 @@ const DEPT = {
 const SLA_BASE = { electricity:12, water_supply:18, drainage:24, waste_management:24, roads:48, street_lights:36, health:24, law_enforcement:12, infrastructure:72, parks:96, education:96, public_services:120, noise_pollution:48, other:72 };
 const PRIORITY_FACTOR = { critical:0.25, high:0.5, medium:0.75, low:1.0 };
 const PRIORITY_KW = {
-  critical: ['emergency','urgent','dangerous','life threatening','accident','death','died','collapse','explosion','fire','flood','electric shock','live wire','ambulance','child','baby','pregnant','bridge collapse','bridge broken','पुल टूट','पुल गिर','पुल ढह','खतरनाक','आपातकाल','जानलेवा','दुर्घटना','मौत','विस्फोट','आग','बाढ़','बिजली का झटका','जीवंत तार'],
-  high:     ['no water','power cut','sewage overflow','road blocked','3 days','4 days','5 days','week ago','since yesterday','many days','submerged','overflowing','disease','contaminated','no electricity'],
+  critical: ['അടിയന്തര','തീപിടി','അപകടം','ہنگامی','حادثہ','آگ لگی','విద్యుత్ షాక్','అత్యవసర','మంటలు','விபத்து','மின்சாரம் தாக்கி','ಅಪಘಾತ','দুর্ঘটনা','ਅੱਗ','आग लगी','emergency','urgent','dangerous','life threatening','accident','death','died','collapse','explosion','fire','flood','electric shock','live wire','ambulance','child','baby','pregnant','bridge collapse','bridge broken','पुल टूट','पुल गिर','पुल ढह','खतरनाक','आपातकाल','जानलेवा','दुर्घटना','मौत','विस्फोट','आग','बाढ़','बिजली का झटका','जीवंत तार'],
+  high:     ['నీరు రావడం లేదు','కరెంట్ లేదు','पानी नहीं','बिजली नहीं','पाणी नाही','no water','power cut','sewage overflow','road blocked','3 days','4 days','5 days','week ago','since yesterday','many days','submerged','overflowing','disease','contaminated','no electricity'],
   medium:   ['broken','damaged','leaking','pothole','garbage','dirty','not working','blocked'],
   low:      ['small','minor','request','suggestion','improvement','not urgent']
 };
 
 class NLPClassifier {
-  _prep(t) { return (t||'').toLowerCase().replace(/[^\w\s\u0900-\u097f\u0c00-\u0c7f\u0b80-\u0bff]/g,' ').replace(/\s+/g,' ').trim(); }
+  get categories() { return Object.keys(PATTERNS); }
+  _prep(t) { return (t || '').normalize('NFC').toLowerCase().replace(/[\u200c\u200d]/g, '').replace(/[^\p{L}\p{M}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim(); }
   _tok(t) { return (tokenizer.tokenize(this._prep(t))||[]).map(w=>stemmer.stem(w)); }
 
   _scores(text) {
@@ -57,7 +60,8 @@ class NLPClassifier {
     console.log(`   [NLP-Tokens] Tokenized: [${tokens.join(', ')}]`);
     
     for (const [cat, cfg] of Object.entries(PATTERNS)) {
-      let s = 0;
+      const terms = indicKeywords[cat] || [];
+      let s = terms.some(term => pt.includes(this._prep(term))) ? 5 : 0;
       const matched = [];
       
       // Exact keyword matching

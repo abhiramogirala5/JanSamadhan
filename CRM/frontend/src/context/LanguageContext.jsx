@@ -1,17 +1,20 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { LANG_CODES } from '../languages';
+import React, { createContext, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const LanguageContext = createContext({ activeLang: 'en-IN', setActiveLang: () => {} });
 
 export function LanguageProvider({ children }) {
-  const [activeLang, setActiveLang] = useState('en-IN');
   const { i18n } = useTranslation();
-
+  const activeLang = LANG_CODES[i18n.resolvedLanguage] || 'en-IN';
+  const setActiveLang = value => {
+    const code = value.split('-')[0];
+    if (LANG_CODES[code]) i18n.changeLanguage(code);
+  };
   useEffect(() => {
-    // E.g 'en-IN' -> 'en'
-    const langCode = activeLang.split('-')[0];
-    i18n.changeLanguage(langCode);
-  }, [activeLang, i18n]);
+    document.documentElement.lang = activeLang;
+    document.documentElement.dir = activeLang === 'ur-IN' ? 'rtl' : 'ltr';
+  }, [activeLang]);
 
   return (
     <LanguageContext.Provider value={{ activeLang, setActiveLang }}>

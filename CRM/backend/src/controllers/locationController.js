@@ -1,3 +1,4 @@
+const { findArea, matchHierarchy } = require('../services/locationMatch');
 const { supabase } = require('../config/supabase');
 const notificationService = require('../services/notificationService');
 const { getCitizenLeaderboard, getDeptLeaderboard, getOfficerLeaderboard } = require('../services/gamificationService');
@@ -37,69 +38,25 @@ exports.getGramPanchayats = async (req, res) => {
 exports.resolveGPS = async (req, res) => {
   try {
     const { latitude, longitude } = req.body;
-    if (!latitude || !longitude) {
-      return res.status(400).json({ error: 'latitude and longitude required' });
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+      return res.status(400).json({ error: 'Invalid coordinates' });
     }
-
-    console.log(`[ResolveGPS] Resolving ${latitude}, ${longitude}`);
-
-    // 1. Reverse geocode via Nominatim (single external call)
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    const nominatimRes = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json&addressdetails=1`,
-      { headers: { 'User-Agent': 'JanSamadhan-CRM/1.0' }, signal: controller.signal }
+    const geoResponse = await fetch(
+      'https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=' + latitude + '&lon=' + longitude,
+      { headers: { 'User-Agent': 'JanSamadhan-CRM/1.0', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(8000) }
     );
-    clearTimeout(timeout);
-    const geo = await nominatimRes.json();
-    const addr = geo.address || {};
-
-    const addressStr = [addr.road, addr.suburb, addr.neighbourhood, addr.city || addr.town || addr.village].filter(Boolean).join(', ');
+    if (!geoResponse.ok) throw new Error('Reverse geocoding unavailable');
+    const geo = await geoResponse.json();
+    if (!geo.address) throw new Error('No location returned');
+    const addr = geo.address;
+    const addressStr = [...new Set([addr.house_number, addr.road, addr.neighbourhood, addr.suburb,
+      addr.village || addr.town || addr.city].filter(Boolean))].join(', ');
     const pincode = addr.postcode || '';
-    const displayName = (geo.display_name || '').toLowerCase();
-
-    console.log(`[ResolveGPS] Nominatim address: ${addressStr}`);
-
-    // Build list of location tokens from address for matching
-    const localTokens = [
-      addr.suburb, addr.neighbourhood, addr.road, addr.county,
-      addr.village, addr.town, addr.hamlet, addr.quarter,
-      addr.city, addr.state_district
-    ].filter(Boolean).map(s => String(s).toLowerCase().trim()).filter(s => s.length >= 3);
-
-    // 2. Match state (single DB query)
-    const { data: allStates } = await supabase.from('states').select('id, name').order('name');
-    const supported = ['Delhi', 'Telangana', 'Maharashtra', 'West Bengal', 'Karnataka'];
-    const states = (allStates || []).filter(s => supported.includes(s.name));
-
-    let matchedState = states.find(s => {
-      const sName = s.name.toLowerCase();
-      return (addr.state && addr.state.toLowerCase().includes(sName)) || displayName.includes(sName);
-    });
-
-    // Fallback city-based state matching
-    if (!matchedState) {
-      const cityStateMap = {
-        'hyderabad': 'Telangana', 'telangana': 'Telangana',
-        'mumbai': 'Maharashtra', 'maharashtra': 'Maharashtra', 'pune': 'Maharashtra',
-        'kolkata': 'West Bengal', 'west bengal': 'West Bengal',
-        'bengaluru': 'Karnataka', 'karnataka': 'Karnataka', 'bangalore': 'Karnataka',
-        'delhi': 'Delhi', 'new delhi': 'Delhi'
-      };
-      for (const [key, stateName] of Object.entries(cityStateMap)) {
-        if (displayName.includes(key)) {
-          matchedState = states.find(s => s.name === stateName);
-          if (matchedState) break;
-        }
-      }
-    }
-
-    if (!matchedState) {
-      console.log('[ResolveGPS] No matching state found');
-      return res.json({ address: addressStr || geo.display_name || '', pincode });
-    }
-
-    console.log(`[ResolveGPS] State matched: ${matchedState.name}`);
+    const { data: states, error } = await supabase.from('states').select('id, name');
+    if (error) throw error;
+    const cityStates = { Hyderabad: 'Telangana', Mumbai: 'Maharashtra', Bengaluru: 'Karnataka', Kolkata: 'West Bengal', Delhi: 'Delhi' };
+    const matchedState = findArea(states, [addr.state || cityStates[addr.city], ...(!addr.state ? (geo.display_name || '').split(',') : [])]);
+    if (!matchedState) return res.json({ address: addressStr || geo.display_name || '', pincode });
 
     // 3. Load full hierarchy for the matched state in 3 parallel DB queries
     const { data: districts } = await supabase.from('districts').select('id, name').eq('state_id', matchedState.id).order('name');
@@ -118,79 +75,11 @@ exports.resolveGPS = async (req, res) => {
       allMandals = mandalsData || [];
     }
 
-    console.log(`[ResolveGPS] Loaded ${districts.length} districts, ${(allTalukas || []).length} talukas, ${allMandals.length} mandals`);
-
-    // 4. Score and find best match
-    const districtName = (addr.state_district || addr.city || addr.county || '').toLowerCase();
-
-    const scoreName = (name) => {
-      const clean = name.toLowerCase().trim();
-      if (clean.length < 3) return 0;
-      let score = 0;
-      for (const tok of localTokens) {
-        if (tok === clean) score = Math.max(score, 1000);
-        else if (tok.length >= 4 && (tok.includes(clean) || clean.includes(tok))) score = Math.max(score, 800);
-      }
-      if (displayName.includes(clean)) score = Math.max(score, 400);
-      // Downgrade if it only matches due to district name
-      if (score > 0 && districtName.includes(clean) && !localTokens.some(l => l.includes(clean) && l !== districtName)) {
-        score = Math.min(score, 50);
-      }
-      return score;
-    };
-
-    let bestMatch = null;
-    let maxScore = 0;
-
-    for (const dist of districts) {
-      const distClean = dist.name.toLowerCase().trim();
-      const distScore = (districtName.includes(distClean) || displayName.includes(distClean)) ? 100 : 0;
-
-      const distTalukas = (allTalukas || []).filter(t => t.district_id === dist.id);
-      for (const tal of distTalukas) {
-        const talClean = tal.name.toLowerCase().trim();
-        const talScore = (displayName.includes(talClean) || localTokens.some(l => l.includes(talClean))) ? 200 : 0;
-
-        const talMandals = allMandals.filter(m => m.taluka_id === tal.id);
-        for (const mandal of talMandals) {
-          const mScore = scoreName(mandal.name);
-          const total = mScore * 10 + talScore + distScore;
-          if (total > maxScore && mScore > 0) {
-            maxScore = total;
-            bestMatch = { district_id: dist.id, taluka_id: tal.id, mandal_id: mandal.id };
-          }
-        }
-      }
-    }
-
-    // Fallback: match district only
-    if (!bestMatch) {
-      const matchedDist = districts.find(dist => {
-        const distClean = dist.name.toLowerCase().trim();
-        return districtName.includes(distClean) || displayName.includes(distClean);
-      });
-      if (matchedDist) {
-        const firstTaluka = (allTalukas || []).find(t => t.district_id === matchedDist.id);
-        const firstMandal = firstTaluka ? allMandals.find(m => m.taluka_id === firstTaluka.id) : null;
-        bestMatch = {
-          district_id: matchedDist.id,
-          taluka_id: firstTaluka?.id || '',
-          mandal_id: firstMandal?.id || ''
-        };
-      }
-    }
-
     const result = {
       address: addressStr || geo.display_name || '',
-      pincode,
-      state_id: matchedState.id,
-      state_name: matchedState.name,
-      district_id: bestMatch?.district_id || '',
-      taluka_id: bestMatch?.taluka_id || '',
-      mandal_id: bestMatch?.mandal_id || ''
+      pincode, state_id: matchedState.id, state_name: matchedState.name,
+      ...matchHierarchy(addr, districts, allTalukas || [], allMandals)
     };
-
-    console.log(`[ResolveGPS] Result: district=${result.district_id}, taluka=${result.taluka_id}, mandal=${result.mandal_id}`);
     return res.json(result);
 
   } catch (err) {
@@ -206,15 +95,15 @@ exports.getCitizenLeaderboard = async (req, res) => {
     return res.json({ leaderboard: data });
   } catch { return res.status(500).json({ error: 'Internal server error' }); }
 };
-exports.getDeptLeaderboard = async (_req, res) => {
+exports.getDeptLeaderboard = async (req, res) => {
   try {
-    const data = await getDeptLeaderboard(20);
+    const data = await getDeptLeaderboard(20, req.query.state_id);
     return res.json({ leaderboard: data });
   } catch { return res.status(500).json({ error: 'Internal server error' }); }
 };
 exports.getOfficerLeaderboard = async (req, res) => {
   try {
-    const data = await getOfficerLeaderboard(req.query.department_id, 20);
+    const data = await getOfficerLeaderboard(req.query.department_id, 20, req.query.state_id);
     return res.json({ leaderboard: data });
   } catch { return res.status(500).json({ error: 'Internal server error' }); }
 };
@@ -363,9 +252,14 @@ exports.addComment = async (req, res) => {
     const { data: complaint } = await supabase.from('complaints').select('citizen_id, title').eq('id', complaint_id).maybeSingle();
     if (!complaint) return res.status(404).json({ error: 'Complaint not found' });
     const isOfficial = ['officer', 'admin', 'super_admin'].includes(req.user.role);
-    const { data: comment, error } = await supabase.from('comments')
-      .insert({ complaint_id, user_id: req.user.id, content: content.trim(), is_official: isOfficial })
-      .select('id, content, is_official, created_at, user_id').single();
+    let { data: comment, error } = await supabase.from('comments')
+      .insert({ complaint_id, user_id: req.user.id, text: content.trim() })
+      .select().single();
+    if (error?.code === 'PGRST204') {
+      ({ data: comment, error } = await supabase.from('comments')
+        .insert({ complaint_id, user_id: req.user.id, content: content.trim(), is_official: isOfficial })
+        .select().single());
+    }
     if (error) return res.status(500).json({ error: 'Failed to post comment' });
     const { data: userData } = await supabase.from('users').select('full_name, role, badge_level, govt_badge').eq('id', req.user.id).maybeSingle();
     if (complaint.citizen_id && complaint.citizen_id !== req.user.id) {
@@ -376,7 +270,7 @@ exports.addComment = async (req, res) => {
         complaint_id
       }).catch(() => {});
     }
-    return res.status(201).json({ comment: { ...comment, users: userData } });
+    return res.status(201).json({ comment: { ...comment, content: content.trim(), is_official: isOfficial, users: userData } });
   } catch (err) {
     console.error('addComment error:', err);
     return res.status(500).json({ error: 'Internal server error' });

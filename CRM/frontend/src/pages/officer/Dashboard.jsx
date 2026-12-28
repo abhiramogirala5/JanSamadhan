@@ -1,3 +1,4 @@
+import { dateLocale, categoryLabel, tr, useLocale } from '../../translate';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { complaintsAPI } from '../../services/api';
@@ -18,12 +19,14 @@ const BADGE_COLORS = {
 };
 
 export default function OfficerDashboard() {
+  useLocale();
   const { user, refreshProfile } = useAuthStore();
   const location = useLocation();
   const [stats, setStats] = useState(null);
   const [myQueue, setMyQueue] = useState([]);
   const [escalated, setEscalated] = useState([]);
   const [breached, setBreached] = useState([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -31,7 +34,7 @@ export default function OfficerDashboard() {
       try {
         const [statsRes, pendingRes, escRes, allRes] = await Promise.all([
           complaintsAPI.getDashboard(),
-          complaintsAPI.getAll({ limit: 6, status: 'pending', sortBy: 'created_at', sortOrder: 'asc' }),
+          complaintsAPI.getAll({ limit: 6, status: 'open', sortBy: 'created_at', sortOrder: 'asc' }),
           complaintsAPI.getAll({ limit: 5, status: 'escalated', sortBy: 'created_at', sortOrder: 'asc' }),
           complaintsAPI.getAll({ limit: 50, sortBy: 'created_at', sortOrder: 'asc' })
         ]);
@@ -51,11 +54,11 @@ export default function OfficerDashboard() {
           c.sla_deadline && 
           new Date(c.sla_deadline) < now && 
           c.status !== 'resolved' && 
-          c.status !== 'rejected'
+          c.status !== 'rejected' && c.status !== 'closed'
         );
         setBreached(breachedComplaints);
       } catch (err) {
-        console.error('Dashboard load error:', err);
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -64,16 +67,18 @@ export default function OfficerDashboard() {
     refreshProfile();
   }, [location.key]);
 
+  if (failed) return <div role="alert">{tr("Unable to load dashboard")} <button onClick={() => window.location.reload()}>{tr("Retry")}</button></div>;
+
   const badge = GOVT_BADGE_DATA[user?.govt_badge] || GOVT_BADGE_DATA.new_officer;
   const badgeColor = BADGE_COLORS[user?.govt_badge] || BADGE_COLORS.new_officer;
   const progress = badge.nextPts ? Math.min(((user?.govt_points || 0) / badge.nextPts) * 100, 100) : 100;
 
   const statItems = [
-    { label: 'Total', value: stats?.total || 0, bg: 'var(--secondary-light)', color: 'var(--secondary)' },
-    { label: 'Pending', value: stats?.pending || 0, bg: 'var(--warning-bg)', color: 'var(--warning)' },
-    { label: 'Breached', value: breached.length, bg: '#FFEBEE', color: '#C62828' },
-    { label: 'Escalated', value: stats?.escalated || 0, bg: '#FCE4EC', color: '#C2185B' },
-    { label: 'Resolved', value: stats?.resolved || 0, bg: 'var(--success-bg)', color: 'var(--success)' },
+    { label: tr("Total"), value: stats?.total || 0, bg: 'var(--secondary-light)', color: 'var(--secondary)' },
+    { label: tr("Pending"), value: stats?.pending || 0, bg: 'var(--warning-bg)', color: 'var(--warning)' },
+    { label: tr("Breached"), value: breached.length, bg: '#FFEBEE', color: '#C62828' },
+    { label: tr("Escalated"), value: stats?.escalated || 0, bg: '#FCE4EC', color: '#C2185B' },
+    { label: tr("Resolved"), value: stats?.resolved || 0, bg: 'var(--success-bg)', color: 'var(--success)' },
   ];
 
   return (
@@ -83,7 +88,7 @@ export default function OfficerDashboard() {
         {/* Greeting / rank card */}
         <div className="dash-greeting" style={{ background: 'linear-gradient(135deg, #1B5E20 0%, #2E7D32 100%)' }}>
           <div style={{ fontSize: '0.72rem', opacity: 0.7, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            {badge.label}
+            {tr(badge.label)}
           </div>
           <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', fontWeight: 800, marginBottom: 10 }}>
             {user?.full_name?.split(' ')[0]}
@@ -93,11 +98,11 @@ export default function OfficerDashboard() {
               <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800, color: '#A5D6A7', lineHeight: 1 }}>
                 {user?.govt_points || 0}
               </div>
-              <div style={{ fontSize: '0.62rem', opacity: 0.75 }}>pts</div>
+              <div style={{ fontSize: '0.62rem', opacity: 0.75 }}>{tr("pts")}</div>
             </div>
             {badge.next && (
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.68rem', opacity: 0.75, marginBottom: 3 }}>Next: {badge.next}</div>
+                <div style={{ fontSize: '0.68rem', opacity: 0.75, marginBottom: 3 }}>{tr("Next:")} {tr(badge.next)}</div>
                 <div style={{ height: 5, background: 'rgba(255,255,255,0.2)', borderRadius: 3 }}>
                   <div style={{ height: '100%', width: `${progress}%`, background: '#A5D6A7', borderRadius: 3 }} />
                 </div>
@@ -123,7 +128,7 @@ export default function OfficerDashboard() {
                 <line x1="8" y1="18" x2="21" y2="18"/>
               </svg>
             </div>
-            <span className="tile-label">View Queue</span>
+            <span className="tile-label">{tr("View Queue")}</span>
           </Link>
           <Link to="/map" className="dash-action-tile">
             <div className="tile-icon">
@@ -132,7 +137,7 @@ export default function OfficerDashboard() {
                 <line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>
               </svg>
             </div>
-            <span className="tile-label">Hotspot Map</span>
+            <span className="tile-label">{tr("Hotspot Map")}</span>
           </Link>
           <Link to="/leaderboard" className="dash-action-tile">
             <div className="tile-icon">
@@ -140,7 +145,7 @@ export default function OfficerDashboard() {
                 <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
               </svg>
             </div>
-            <span className="tile-label">Leaderboard</span>
+            <span className="tile-label">{tr("Leaderboard")}</span>
           </Link>
           <Link to="/profile" className="dash-action-tile">
             <div className="tile-icon">
@@ -148,7 +153,7 @@ export default function OfficerDashboard() {
                 <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
               </svg>
             </div>
-            <span className="tile-label">Profile</span>
+            <span className="tile-label">{tr("Profile")}</span>
           </Link>
         </div>
 
@@ -156,7 +161,7 @@ export default function OfficerDashboard() {
           <div className="card" style={{ borderColor: '#FFCC02', background: '#FFFDE7', marginBottom: 12 }}>
             <div className="card-header" style={{ paddingBottom: 10, marginBottom: 10 }}>
               <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '0.9rem', fontWeight: 700, color: '#E65100' }}>
-                Escalated — Immediate Action
+                {tr("Escalated — Immediate Action")}
               </h2>
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
@@ -177,14 +182,14 @@ export default function OfficerDashboard() {
 
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title" style={{ fontSize: '0.95rem' }}>Pending Queue {breached.length > 0 && <span style={{ color: '#C62828', fontSize: '0.8rem' }}>({breached.length} breached)</span>}</h2>
-            <Link to="/officer/complaints" style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>View All</Link>
+            <h2 className="card-title" style={{ fontSize: '0.95rem' }}>{tr("Pending Queue")} {breached.length > 0 && <span style={{ color: '#C62828', fontSize: '0.8rem' }}>({breached.length} {tr("breached)")}</span>}</h2>
+            <Link to="/officer/complaints" style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>{tr("View All")}</Link>
           </div>
           {loading ? (
             <div style={{ textAlign: 'center', padding: 24 }}><div className="loading-spinner" style={{ margin: '0 auto' }} /></div>
           ) : myQueue.length === 0 && breached.length === 0 ? (
             <div className="empty-state" style={{ padding: '24px 12px' }}>
-              <h3 className="empty-state-title" style={{ fontSize: '0.95rem' }}>Queue is clear</h3>
+              <h3 className="empty-state-title" style={{ fontSize: '0.95rem' }}>{tr("Queue is clear")}</h3>
             </div>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
@@ -197,7 +202,7 @@ export default function OfficerDashboard() {
                       <PriorityBadge priority={c.priority} />
                     </div>
                     <div style={{ fontWeight: 600, fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</div>
-                    <div style={{ fontSize: '0.72rem', color: '#C62828', marginTop: 2, fontWeight: 700 }}>⚠️ SLA BREACHED</div>
+                    <div style={{ fontSize: '0.72rem', color: '#C62828', marginTop: 2, fontWeight: 700 }}>{tr("⚠️ SLA BREACHED")}</div>
                   </div>
                 </Link>
               ))}
@@ -238,10 +243,10 @@ export default function OfficerDashboard() {
       <div className="desktop-only">
         <div className="page-header">
           <div>
-            <h1 className="page-title">Officer Dashboard</h1>
-            <p className="page-subtitle">{user?.departments?.name || 'Department'} — Manage your queue</p>
+            <h1 className="page-title">{tr("Officer Dashboard")}</h1>
+            <p className="page-subtitle">{user?.departments?.name || tr("Department")} {tr("— Manage your queue")}</p>
           </div>
-          <Link to="/officer/complaints" className="btn btn-primary">View Full Queue</Link>
+          <Link to="/officer/complaints" className="btn btn-primary">{tr("View Full Queue")}</Link>
         </div>
 
         {/* Rank card */}
@@ -256,25 +261,25 @@ export default function OfficerDashboard() {
             </svg>
           </div>
           <div style={{ flex: 1, minWidth: 200 }}>
-            <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>Officer Rank</div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800 }}>{badge.label}</div>
+            <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>{tr("Officer Rank")}</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.4rem', fontWeight: 800 }}>{tr(badge.label)}</div>
             {badge.next && (
               <div style={{ marginTop: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', opacity: 0.8, marginBottom: 4 }}>
-                  <span>Progress to {badge.next}</span>
-                  <span>{user?.govt_points || 0} / {badge.nextPts} pts</span>
+                  <span>{tr("Progress to")} {tr(badge.next)}</span>
+                  <span>{user?.govt_points || 0} / {badge.nextPts} {tr("pts")}</span>
                 </div>
                 <div style={{ height: 8, background: 'rgba(255,255,255,0.2)', borderRadius: 4 }}>
                   <div style={{ height: '100%', width: `${progress}%`, background: '#A5D6A7', borderRadius: 4, transition: 'width 1s ease' }} />
                 </div>
               </div>
             )}
-            {!badge.next && <div style={{ fontSize: '0.82rem', opacity: 0.8, marginTop: 4 }}>Maximum rank achieved.</div>}
+            {!badge.next && <div style={{ fontSize: '0.82rem', opacity: 0.8, marginTop: 4 }}>{tr("Maximum rank achieved.")}</div>}
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
             {[
-              { label: 'Govt Points', value: user?.govt_points || 0, color: '#FFD54F' },
-              { label: 'Resolved', value: user?.complaints_resolved || 0, color: '#A5D6A7' },
+              { label: tr("Govt Points"), value: user?.govt_points || 0, color: '#FFD54F' },
+              { label: tr("Resolved"), value: user?.complaints_resolved || 0, color: '#A5D6A7' },
             ].map(s => (
               <div key={s.label} style={{ textAlign: 'center', background: 'rgba(255,255,255,0.15)', borderRadius: 'var(--radius)', padding: '12px 16px' }}>
                 <div style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -286,13 +291,13 @@ export default function OfficerDashboard() {
 
         {/* Points guide */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: '14px 20px', marginBottom: 20, display: 'flex', gap: 20, flexWrap: 'wrap', fontSize: '0.82rem' }}>
-          <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>Earn Points:</span>
+          <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>{tr("Earn Points:")}</span>
           {[
-            { label: 'Critical resolved', pts: '+25' },
-            { label: 'High resolved', pts: '+20' },
-            { label: 'Medium resolved', pts: '+15' },
-            { label: 'Low resolved', pts: '+10' },
-            { label: 'Within SLA bonus', pts: '+10' },
+            { label: tr("Critical resolved"), pts: '+25' },
+            { label: tr("High resolved"), pts: '+20' },
+            { label: tr("Medium resolved"), pts: '+15' },
+            { label: tr("Low resolved"), pts: '+10' },
+            { label: tr("Within SLA bonus"), pts: '+10' },
           ].map(p => (
             <span key={p.label} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ background: '#E8F5E9', color: '#2E7D32', borderRadius: 10, padding: '2px 8px', fontWeight: 700, fontSize: '0.75rem' }}>{p.pts}</span>
@@ -318,9 +323,9 @@ export default function OfficerDashboard() {
           <div className="card" style={{ marginBottom: 20, borderColor: '#FFCC02', background: '#FFFDE7' }}>
             <div className="card-header">
               <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1rem', fontWeight: 700, color: '#E65100' }}>
-                Escalated — Needs Immediate Action
+                {tr("Escalated — Needs Immediate Action")}
               </h2>
-              <Link to="/officer/complaints?status=escalated" style={{ fontSize: '0.82rem', color: '#E65100', fontWeight: 600, textDecoration: 'none' }}>View All</Link>
+              <Link to="/officer/complaints?status=escalated" style={{ fontSize: '0.82rem', color: '#E65100', fontWeight: 600, textDecoration: 'none' }}>{tr("View All")}</Link>
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
               {escalated.map(c => (
@@ -343,14 +348,14 @@ export default function OfficerDashboard() {
         {stats && (
           <div className="card" style={{ marginBottom: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontWeight: 700 }}>System-wide Resolution Rate</span>
+              <span style={{ fontWeight: 700 }}>{tr("System-wide Resolution Rate")}</span>
               <span style={{ fontFamily: 'var(--font-heading)', fontSize: '1.2rem', fontWeight: 800, color: 'var(--success)' }}>{stats.resolutionRate}%</span>
             </div>
             <div className="progress">
               <div className="progress-bar" style={{ width: `${stats.resolutionRate}%`, background: 'var(--success)' }} />
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
-              {stats.resolved} of {stats.total} total complaints resolved
+              {stats.resolved} {tr("of")} {stats.total} {tr("total complaints resolved")}
             </div>
           </div>
         )}
@@ -358,8 +363,8 @@ export default function OfficerDashboard() {
         {/* Pending queue table */}
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title">Pending — My Department {breached.length > 0 && <span style={{ color: '#C62828', fontSize: '0.9rem', marginLeft: 8 }}>({breached.length} breached)</span>}</h2>
-            <Link to="/officer/complaints" style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>View All</Link>
+            <h2 className="card-title">{tr("Pending — My Department")} {breached.length > 0 && <span style={{ color: '#C62828', fontSize: '0.9rem', marginLeft: 8 }}>({breached.length} {tr("breached)")}</span>}</h2>
+            <Link to="/officer/complaints" style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>{tr("View All")}</Link>
           </div>
           {loading ? (
             <div style={{ textAlign: 'center', padding: 40 }}>
@@ -367,8 +372,8 @@ export default function OfficerDashboard() {
             </div>
           ) : myQueue.length === 0 && breached.length === 0 ? (
             <div className="empty-state">
-              <h3 className="empty-state-title">No pending complaints</h3>
-              <p className="empty-state-desc">The system queue is clear.</p>
+              <h3 className="empty-state-title">{tr("No pending complaints")}</h3>
+              <p className="empty-state-desc">{tr("The system queue is clear.")}</p>
             </div>
           ) : (
             <div className="table-container">
@@ -376,7 +381,7 @@ export default function OfficerDashboard() {
                 <thead>
                   <tr>
                     {['Ticket', 'Title', 'Category', 'Priority', 'Department', 'SLA Deadline'].map(h => (
-                      <th key={h}>{h}</th>
+                      <th key={h}>{tr(h)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -391,16 +396,16 @@ export default function OfficerDashboard() {
                           <span style={{ fontFamily: 'monospace', fontSize: '0.8rem', fontWeight: 700, color: '#C62828', background: 'white', padding: '2px 8px', borderRadius: 4 }}>
                             #{c.ticket_number}
                           </span>
-                          <div style={{ fontSize: '0.65rem', color: '#C62828', fontWeight: 700, marginTop: 2 }}>⚠️ BREACHED</div>
+                          <div style={{ fontSize: '0.65rem', color: '#C62828', fontWeight: 700, marginTop: 2 }}>{tr("⚠️ BREACHED")}</div>
                         </td>
                         <td style={{ maxWidth: 200 }}>
                           <div style={{ fontWeight: 600, fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</div>
                         </td>
-                        <td style={{ fontSize: '0.8rem' }}>{c.category?.replace(/_/g, ' ')}</td>
+                        <td style={{ fontSize: '0.8rem' }}>{categoryLabel(c.category)}</td>
                         <td><PriorityBadge priority={c.priority} /></td>
                         <td style={{ fontSize: '0.8rem' }}>{c.departments?.name || '—'}</td>
                         <td style={{ fontSize: '0.8rem', color: '#C62828', fontWeight: 700 }}>
-                          {c.sla_deadline ? new Date(c.sla_deadline).toLocaleDateString('en-IN') : '—'}
+                          {c.sla_deadline ? new Date(c.sla_deadline).toLocaleDateString(dateLocale()) : '—'}
                           {slaBreach && ' (Overdue)'}
                         </td>
                       </tr>
@@ -425,16 +430,16 @@ export default function OfficerDashboard() {
                             </span>
                             {isEscalated && <span style={{ background: '#FCE4EC', color: '#C62828', borderRadius: 4, padding: '2px 6px', fontWeight: 800, fontSize: '0.68rem' }}>L{c.escalation_level}</span>}
                           </div>
-                          {isEscalated && <div style={{ fontSize: '0.65rem', color: '#E65100', fontWeight: 700, marginTop: 2 }}>⚠️ ESCALATED</div>}
+                          {isEscalated && <div style={{ fontSize: '0.65rem', color: '#E65100', fontWeight: 700, marginTop: 2 }}>{tr("⚠️ ESCALATED")}</div>}
                         </td>
                         <td style={{ maxWidth: 200 }}>
                           <div style={{ fontWeight: 600, fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</div>
                         </td>
-                        <td style={{ fontSize: '0.8rem' }}>{c.category?.replace(/_/g, ' ')}</td>
+                        <td style={{ fontSize: '0.8rem' }}>{categoryLabel(c.category)}</td>
                         <td><PriorityBadge priority={c.priority} /></td>
                         <td style={{ fontSize: '0.8rem' }}>{c.departments?.name || '—'}</td>
                         <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          {c.sla_deadline ? new Date(c.sla_deadline).toLocaleDateString('en-IN') : '—'}
+                          {c.sla_deadline ? new Date(c.sla_deadline).toLocaleDateString(dateLocale()) : '—'}
                         </td>
                       </tr>
                     );

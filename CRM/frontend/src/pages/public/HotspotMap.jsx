@@ -1,3 +1,4 @@
+import { categoryLabel, tr, useLocale } from '../../translate';
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { complaintsAPI, locationAPI } from '../../services/api';
@@ -12,6 +13,7 @@ const CATEGORY_COLORS = {
 };
 
 export default function HotspotMap() {
+  useLocale();
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersRef = useRef([]);
@@ -32,6 +34,11 @@ export default function HotspotMap() {
         setStates([]);
       });
     initMap();
+    return () => {
+      mapInstanceRef.current?.remove();
+      mapInstanceRef.current = null;
+      markersRef.current = [];
+    };
   }, []);
 
   // Re-fetch hotspots whenever the page is visited OR filters change
@@ -64,7 +71,9 @@ export default function HotspotMap() {
     }
   };
 
+  const requestId = useRef(0);
   const loadHotspots = async () => {
+    const current = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -76,7 +85,7 @@ export default function HotspotMap() {
         complaintsAPI.getDashboard()
       ]);
 
-      console.log('Hotspots API response:', hotspotsRes);
+      if (current !== requestId.current) return;
       const data = hotspotsRes.hotspots || [];
       setHotspots(data);
       setTotalComplaints(dashboardRes.stats?.total || 0);
@@ -89,13 +98,13 @@ export default function HotspotMap() {
       // Update map markers
       updateMapMarkers(data);
     } catch (error) {
-      console.error('Failed to load hotspots:', error);
+      if (current !== requestId.current) return;
       setError('Failed to load hotspot data. Please try again.');
       setHotspots([]);
       setStats({ total: 0, byCategory: {} });
       setTotalComplaints(0);
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
   };
 
@@ -108,6 +117,9 @@ export default function HotspotMap() {
       markersRef.current.forEach(m => map.removeLayer(m));
       markersRef.current = [];
 
+      if (data.length) {
+        map.fitBounds(data.map(h => [h.latitude, h.longitude]), { padding: [28, 28], maxZoom: 16, animate: false });
+      }
       data.forEach(h => {
         if (!h.latitude || !h.longitude) return;
         const color = CATEGORY_COLORS[h.category] || '#546E7A';
@@ -121,15 +133,10 @@ export default function HotspotMap() {
           iconAnchor: [size / 2, size / 2]
         });
 
+        const popup = document.createElement('div');
+        popup.textContent = [h.title, categoryLabel(h.category), h.address, categoryLabel(h.priority)].filter(Boolean).join(' · ');
         const marker = L.marker([h.latitude, h.longitude], { icon })
-          .bindPopup(`
-            <div style="min-width:200px;font-family:sans-serif">
-              <strong style="font-size:0.9rem">${h.title || h.category}</strong><br>
-              <span style="color:${color};font-size:0.75rem;font-weight:700">${h.category?.replace(/_/g, ' ').toUpperCase()}</span><br>
-              <span style="font-size:0.78rem;color:#666">${h.address || 'Location marked'}</span><br>
-              <span style="font-size:0.75rem;background:${color}20;color:${color};padding:2px 6px;border-radius:10px;display:inline-block;margin-top:4px">${h.priority} priority</span>
-            </div>
-          `);
+          .bindPopup(popup);
         marker.addTo(map);
         markersRef.current.push(marker);
       });
@@ -142,8 +149,8 @@ export default function HotspotMap() {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Complaint Hotspot Map</h1>
-          <p className="page-subtitle">Geographic distribution of civic complaints</p>
+          <h1 className="page-title">{tr("Complaint Hotspot Map")}</h1>
+          <p className="page-subtitle">{tr("Geographic distribution of civic complaints")}</p>
         </div>
       </div>
 
@@ -172,10 +179,10 @@ export default function HotspotMap() {
           textAlign: 'center',
           border: '1px solid #e0e0e0'
         }}>
-          📍 No complaint hotspots found for the selected filters.<br />
-          Try adjusting the time range or location filters.<br />
+          {tr("📍 No complaint hotspots found for the selected filters.")}<br />
+          {tr("Try adjusting the time range or location filters.")}<br />
           <small style={{ fontSize: '0.75rem', marginTop: '8px', display: 'block' }}>
-            Note: Only complaints with GPS coordinates are shown on the map.
+            {tr("Note: Only complaints with GPS coordinates are shown on the map.")}
           </small>
         </div>
       )}
@@ -183,20 +190,20 @@ export default function HotspotMap() {
       {/* Filters */}
       <div className="filter-bar">
         <select className="form-control" value={filters.state_id} onChange={e => setFilters(p => ({ ...p, state_id: e.target.value }))}>
-          <option value="">All States</option>
+          <option value="">{tr("All States")}</option>
           {states.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <select className="form-control" value={filters.category} onChange={e => setFilters(p => ({ ...p, category: e.target.value }))}>
-          <option value="">All Categories</option>
+          <option value="">{tr("All Categories")}</option>
           {Object.keys(CATEGORY_COLORS).map(c => (
-            <option key={c} value={c}>{c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())}</option>
+            <option key={c} value={c}>{categoryLabel(c)}</option>
           ))}
         </select>
         <select className="form-control" value={filters.days} onChange={e => setFilters(p => ({ ...p, days: e.target.value }))}>
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="90">Last 90 days</option>
-          <option value="365">Last 1 year</option>
+          <option value="7">{tr("Last 7 days")}</option>
+          <option value="30">{tr("Last 30 days")}</option>
+          <option value="90">{tr("Last 90 days")}</option>
+          <option value="365">{tr("Last 1 year")}</option>
         </select>
         <button
           className="btn btn-primary"
@@ -204,7 +211,7 @@ export default function HotspotMap() {
           disabled={loading}
           style={{ minWidth: '100px' }}
         >
-          {loading ? '🔄 Loading...' : '🔄 Refresh'}
+          {loading ? tr("🔄 Loading...") : tr("🔄 Refresh")}
         </button>
         {loading && <div className="loading-spinner" style={{ width: 20, height: 20, borderWidth: 2 }} />}
       </div>
@@ -212,7 +219,7 @@ export default function HotspotMap() {
       {/* Stats strip */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <span style={{ background: 'var(--secondary)', color: 'white', borderRadius: 20, padding: '4px 14px', fontSize: '0.8rem', fontWeight: 700 }}>
-          📍 {stats.total} of {totalComplaints} complaints shown (with GPS)
+          📍 {stats.total} {tr("of")} {totalComplaints} {tr("complaints shown (with GPS)")}
         </span>
         {Object.entries(stats.byCategory).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([cat, count]) => (
           <span key={cat} style={{ background: CATEGORY_COLORS[cat] + '20', color: CATEGORY_COLORS[cat], borderRadius: 20, padding: '4px 12px', fontSize: '0.75rem', fontWeight: 700, border: `1px solid ${CATEGORY_COLORS[cat]}40` }}>
@@ -227,14 +234,14 @@ export default function HotspotMap() {
           ref={mapRef}
           style={{ height: 500, background: '#E8EAF6' }}
           role="application"
-          aria-label="Interactive hotspot map showing civic complaint locations across India"
+          aria-label={tr("Interactive hotspot map showing civic complaint locations across India")}
           tabIndex={0}
         />
       </div>
 
       {/* Legend */}
       <div className="card" style={{ marginTop: 16 }}>
-        <h3 style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: 10 }}>Map Legend</h3>
+        <h3 style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: 10 }}>{tr("Map Legend")}</h3>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           {Object.entries(CATEGORY_COLORS).map(([cat, color]) => (
             <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem' }}>
@@ -244,9 +251,9 @@ export default function HotspotMap() {
           ))}
         </div>
         <div style={{ marginTop: 10, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-          🔴 Larger dots = Higher priority complaints | Click on a dot to see details<br />
-          📍 Complaints are automatically located using their address information<br />
-          💡 New complaints filed with addresses will appear on the map automatically
+          {tr("🔴 Larger dots = Higher priority complaints | Click on a dot to see details")}<br />
+          {tr("📍 Complaints are automatically located using their address information")}<br />
+          {tr("💡 New complaints filed with addresses will appear on the map automatically")}
         </div>
       </div>
     </div>
