@@ -1,35 +1,58 @@
-# Changes From `main` — Review Summary
+# Changes From `main` — Quick Team Summary
 
-> Concise overview of what changed on branch `spoorthy` vs. `main`, **why**, **how it helps**, and **potential trade-offs**.
-
-## Why Are We Doing This?
-1. **AIML project requirement:** The old backend relied on **Gemini LLM APIs**. Faculty flagged that as a web-dev project. We removed all LLMs and moved to **conventional NLP/ML/CV/geospatial**.
-2. **One stack with the ML team:** P2/P3/P4 all use Python. Replacing Node/Express with **FastAPI** removes the split stack and gives us clean Pydantic contracts, SQLAlchemy ORM, Alembic migrations, and PostGIS.
-3. **Direct Postgres (`DATABASE_URL` + PostGIS):** Needed so FastAPI can connect directly to Supabase PostgreSQL for Alembic migrations, PostGIS distance queries, transactions, and the async outbox worker (without it, DB routes return `503`).
+> Short, plain-English guide to what changed on branch `spoorthy` vs. `main` (and why).
+> **Good news:** `main` is untouched as our backup, and **no existing Supabase data was deleted**.
 
 ---
 
-## Summary of Changes vs. `main`
-
-| Area | What Changed | Why | How It Helps | Potential Downside |
-| :--- | :--- | :--- | :--- | :--- |
-| **Backend runtime** | Replaced Node.js/Express with **FastAPI + SQLAlchemy 2.x + Alembic** (98 OpenAPI paths under `/api` & `/api/v1`) | Align with Python ML stack & P1 architecture | Single language, auto Swagger `/docs`, strict request validation | Teammates used to Node/JS need Python `.venv` to run backend |
-| **Zero-LLM AI policy** | Removed `geminiValidationService.js`, hosted Hugging Face calls, and legacy ML wrappers | Faculty AIML constraint | Real AIML engineering; zero paid API bills; works offline | Less flexible than an LLM on unusual/ambiguous free-text complaints |
-| **ML services layout** | Moved `CRM/text_intelligence/` → `CRM/backend/text_intelligence/` (next to `clip_service/`) | Both are backend Python ML microservices | Cleaner repo root; all backend services live together | Run `pytest tests` inside `CRM/backend/` (not `pytest CRM/backend`) so it doesn't pick up `text_intelligence/test_pipeline.py` |
-| **WhatsApp bot** | Ported `whatsappService.js` + `whatsappWebhook.js` → `app/services/whatsapp.py` + `app/api/routes/whatsapp.py` | Demo scope | Uses Twilio REST via `httpx` (no extra SDK); non-LLM classification + auto-assign | In-memory 15-min session store resets on server restart (fine for single-worker demo) |
-| **Async outbox worker** | Added `enrichment_jobs` table + `app/workers/enrichment_worker.py` (rules + P3 + P4 CLIP + dedup + retries) | Prevent slow/failing ML from blocking `POST /complaints` | Fast API responses, safe on Supabase Free Tier, respects `manual_override`, logs runs for evaluation | Requires a second process (`python -m app.workers.enrichment_worker`) for async jobs to finish |
-| **Schema hardening** | Added `idempotency_key`, `triage_status`, `manual_override`, `changed_by_user_id`, `latency_ms`, and `duplicate_relationships` table | Auditability, safe retries, AIML evaluation | Prevents duplicate submits on retry; stops ML from overwriting officer edits; stores dedup scores | Adds columns/tables that must be reconciled carefully against the existing 16 Supabase tables |
-| **Security & RBAC** | Tightened CORS, added security headers, hardened HS256 JWT (`alg: none` check), locked down `PATCH`, `status`, `attachments`, and `analysis` routes, enforced 9-status state machine (`409` on invalid jumps) | Close unauthenticated / cross-department loopholes | Citizens can't spoof statuses; officers can only edit their own dept; invalid status jumps blocked | Clients must send a valid `Bearer` JWT for mutations and follow valid status transitions |
-| **Notification store** | Replaced local SQLite `notificationStore.js` with Postgres `notifications` table + SSE | Avoid split DB state | One source of truth alongside complaints/users | Requires Postgres (`DATABASE_URL`) running for notifications |
-| **Repo & docs cleanup** | Deleted 14 obsolete `.md` files + legacy Express JS; converted `update_translations.js` → `backend/scripts/update_translations.py`; updated `CRM/README.md` & `CRM/backend/README.md`; tightened `CRM/backend/.gitignore` | Too many stale/contradictory docs | Easier to navigate and maintain; `.env` and local notes stay ignored | Old notes (`INTERVIEW_PREP.md`, etc.) removed from current tree (still in git history on `main`) |
-| **Tests** | Added 38 pytest tests (`CRM/backend/tests/`) covering lifecycle, auth, RBAC, CORS, JWT, WhatsApp, outbox, fusion, and attachments | Verify parity safely without touching live DB | `38 passed` on isolated SQLite; caught 3 real bugs early | Doesn't yet test live Postgres/PostGIS dialect or live GPU models |
+## 1. Why Did We Move From Express (Node.js) to FastAPI (Python)?
+- Our whole ML team (text + image models) already writes **Python**.
+- Having Node.js for the backend + Python for ML meant running two different worlds.
+- Moving to **FastAPI** puts everything in **one language**, gives us automatic API docs (`/docs`), cleaner data checks, and connects directly to Supabase Postgres.
 
 ---
 
-## What Did NOT Change
-- **`CRM/frontend/`** — completely untouched (frozen).
-- **`CRM/backend/clip_service/`** — preserved in place.
-- **Live Supabase data / tables** — **zero writes, alters, or deletes** have been run yet.
+## 2. The LLM vs. No-LLM Story (Read This!)
+- **What happened:** In our earlier review, faculty flagged using **Gemini (an LLM API)** because it makes an AIML project look like a basic API wrapper / web-dev project.
+- **What we did:** We removed all required LLM calls and built a **100% no-LLM pipeline** using real AIML:
+  - Rules + keyword safety checks (so urgent hazards are never missed)
+  - Our own local text model (`text_intelligence/` — IndicBERT + E5 + XGBoost)
+  - Our own image checker (`clip_service/` — CLIP)
+  - Location + text + image scoring to catch duplicate complaints
+- **Why is there an optional Gemini switch now?** We kept **no-LLM as the default** (`ENABLE_GEMINI_FALLBACK=false`), but added a **single off-by-default toggle** for Gemini (`gemini-3.5-flash-lite`) purely as a demo/testing helper if we want to compare results or need a backup when local models are offline. Flipping it off returns us to 100% zero-LLM instantly. *(The original Express + Gemini code is also safely preserved on `main`.)*
 
-## Main Risk to Review Together
-- **Schema mismatch with the existing 16 Supabase tables:** Our SQLAlchemy models may differ in table/column names from the current Supabase schema (e.g. `complaint_status_history` vs. `complaint_timeline`, or `public_id` vs. `ticket_number`). We should run a **read-only schema diff** first before generating or applying any Alembic migration.
+---
+
+## 3. Supabase Database — What Changed (Zero Data Lost)
+We matched our new backend to all **16 existing Supabase tables** (keeping all existing rows, including users, complaints, timeline, departments, and location data).
+
+We **only added** what the new system needed (21 tables total now):
+
+### 5 New Tables Added
+| Table | Why We Added It (Plain English) |
+| :--- | :--- |
+| `enrichment_jobs` | Background "to-do list" so submitting a complaint stays fast while ML runs separately |
+| `complaint_analysis` | Saves each ML model's guess, confidence, and speed so we can evaluate accuracy for our AIML report |
+| `duplicate_relationships` | Records which complaints look like duplicates and their similarity scores (text + image + distance) |
+| `attachments` | Tracks uploaded complaint photos cleanly |
+| `dept_performance` | Stores monthly department resolution counts & points for leaderboards |
+
+### Small Additions to Existing Tables
+- **`complaints`:** added columns for background triage status (`triage_status`), duplicate-submit protection (`idempotency_key`), protecting admin edits from being overwritten by ML (`manual_override`), review flagging (`requires_manual_review`), and escalation time (`escalated_at`). Widened status check so both old (`pending`) and new workflow statuses work.
+- **`departments`:** added `jurisdiction`, `contact_email`, `is_active`.
+- **Safe type fixes (no data lost):** widened short `50`-char limits on `title`/`address`, changed `users.govt_badge` from true/false to badge text, and allowed `complaints.escalated_to` to store role names like `"Department Head"`.
+
+---
+
+## 4. What Else Changed (TL;DR)
+- **WhatsApp bot** rebuilt in Python (no LLM, works without Twilio keys in dev).
+- **Security tightened:** proper login/role checks (citizens can't fake officer status updates; officers only touch their own department), safer password/token checks, stricter CORS.
+- **Folder cleanup:** moved `text_intelligence/` inside `CRM/backend/` next to `clip_service/`; removed old Express code and 14 outdated `.md` files.
+- **Untouched:** `CRM/frontend/` (frozen React app) and `main` branch.
+
+---
+
+## 5. Verified Working
+- **43/43 automated tests pass** (`.\.venv\Scripts\python.exe -m pytest tests -v` inside `CRM/backend`).
+- **End-to-end tested on live Supabase:** health, departments, locations, register/login, complaint submit (with duplicate-retry protection), background ML worker, upvote, comment, and cleanup back to exact original row counts.
+- **Live optional Gemini check:** works with `gemini-3.5-flash-lite` when enabled; completely disabled by default.
