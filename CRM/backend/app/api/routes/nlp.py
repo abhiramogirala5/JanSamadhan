@@ -1,7 +1,9 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from app.core.constants import PRIORITY_ORDER
 from app.services.fusion import fuse_classification
+from app.services.gemini_validator import is_gemini_enabled, validate_complaint_text
 from app.services.ml_gateway import call_text_classify
 from app.services.rules import classify_rules, generate_template_title
 
@@ -26,15 +28,36 @@ def preview_classification(payload: NlpPreviewRequest):
     rule_result = classify_rules(payload.text)
     p3_result = call_text_classify(payload.text) if payload.use_ml_service else None
     fused = fuse_classification(rule_result, p3_result=p3_result)
+    suggested_title = generate_template_title(
+        payload.text,
+        category=fused["category"],
+        priority=fused["priority"],
+    )
+    gemini_result = None
+    if is_gemini_enabled():
+        gemini_result = validate_complaint_text(
+            payload.text,
+            suggested_category=fused["category"],
+            suggested_priority=fused["priority"],
+        )
+        if gemini_result.get("available") and gemini_result.get("data"):
+            g_data = gemini_result["data"]
+            if g_data.get("category"):
+                fused["category"] = g_data["category"]
+            g_prio = g_data.get("priority")
+            # Never let Gemini demote a rule-detected critical hazard
+            if g_prio in PRIORITY_ORDER and fused["priority"] != "critical":
+                if PRIORITY_ORDER.index(g_prio) >= PRIORITY_ORDER.index(fused["priority"]):
+                    fused["priority"] = g_prio
+            if g_data.get("title"):
+                suggested_title = g_data["title"]
+
     return {
         **fused,
         "rule_prediction": rule_result,
         "text_prediction": p3_result,
-        "suggested_title": generate_template_title(
-            payload.text,
-            category=fused["category"],
-            priority=fused["priority"],
-        ),
+        "gemini_validation": gemini_result,
+        "suggested_title": suggested_title,
     }
 
 

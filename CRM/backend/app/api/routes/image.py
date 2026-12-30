@@ -1,5 +1,6 @@
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
+from app.services.gemini_validator import is_gemini_enabled, validate_complaint_image
 from app.services.ml_gateway import call_clip_relevance
 from app.services.storage import ALLOWED_TYPES, analyze_image_locally
 
@@ -43,9 +44,24 @@ async def analyze_image(
             confidence = round(top_score, 4)
             match_status = "match" if top_score >= 0.40 else "uncertain"
 
+    gemini_result = None
+    if is_gemini_enabled():
+        gemini_result = validate_complaint_image(
+            data,
+            mime_type=image.content_type or "image/jpeg",
+            category=category,
+            description=description,
+        )
+        if gemini_result.get("available") and gemini_result.get("data"):
+            g_data = gemini_result["data"]
+            match_status = g_data["match"]
+            confidence = round(float(g_data.get("confidence", confidence)), 4)
+            requires_review = match_status == "mismatch"
+
     return {
         "local_analysis": local,
         "clip_analysis": clip,
+        "gemini_analysis": gemini_result,
         "image_analysis": {
             "match": match_status,
             "confidence": confidence,
