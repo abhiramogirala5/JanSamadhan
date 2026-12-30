@@ -43,7 +43,7 @@ def compute_badge(points: int, table: list[tuple[int, str]]) -> str:
     return badge
 
 
-def add_citizen_points(db: Session, user_id: int, pts: int) -> User | None:
+def add_citizen_points(db: Session, user_id: str, pts: int) -> User | None:
     user = db.get(User, user_id)
     if not user:
         return None
@@ -55,7 +55,7 @@ def add_citizen_points(db: Session, user_id: int, pts: int) -> User | None:
 
 
 def add_officer_points(
-    db: Session, officer_id: int, dept_id: int | None, priority: str, within_sla: bool
+    db: Session, officer_id: str, dept_id: str | None, priority: str, within_sla: bool
 ) -> User | None:
     user = db.get(User, officer_id)
     if not user:

@@ -100,7 +100,7 @@ def _compute_clip_image_similarities(db: Session, complaint: Complaint) -> dict[
 
 def enqueue_enrichment_job(
     db: Session,
-    complaint_id: int,
+    complaint_id: str,
     job_type: str = "enrich_complaint",
     payload: dict[str, Any] | None = None,
 ) -> EnrichmentJob:

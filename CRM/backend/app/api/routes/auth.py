@@ -16,8 +16,8 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     phone: str | None = Field(default=None, max_length=20)
-    state_id: int | None = None
-    district_id: int | None = None
+    state_id: str | None = None
+    district_id: str | None = None
     address: str | None = Field(default=None, max_length=500)
     pincode: str | None = Field(default=None, max_length=16)
     preferred_language: str = "en"
@@ -33,8 +33,8 @@ class ProfileUpdateRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=20)
     address: str | None = Field(default=None, max_length=500)
     pincode: str | None = Field(default=None, max_length=16)
-    state_id: int | None = None
-    district_id: int | None = None
+    state_id: str | None = None
+    district_id: str | None = None
     preferred_language: str | None = None
 
 

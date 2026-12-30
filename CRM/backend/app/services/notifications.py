@@ -7,16 +7,16 @@ from sqlalchemy.orm import Session
 
 from app.models.social import Notification
 
-_subscribers: dict[int, set[asyncio.Queue]] = defaultdict(set)
+_subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
 
 
-def subscribe(user_id: int) -> asyncio.Queue:
+def subscribe(user_id: str) -> asyncio.Queue:
     q: asyncio.Queue = asyncio.Queue()
     _subscribers[user_id].add(q)
     return q
 
 
-def unsubscribe(user_id: int, q: asyncio.Queue) -> None:
+def unsubscribe(user_id: str, q: asyncio.Queue) -> None:
     queues = _subscribers.get(user_id)
     if queues:
         queues.discard(q)
@@ -24,7 +24,7 @@ def unsubscribe(user_id: int, q: asyncio.Queue) -> None:
             _subscribers.pop(user_id, None)
 
 
-def emit_event(user_id: int, event: str, payload: dict) -> None:
+def emit_event(user_id: str, event: str, payload: dict) -> None:
     for q in list(_subscribers.get(user_id, ())):
         try:
             q.put_nowait({"event": event, "data": payload})
@@ -34,11 +34,11 @@ def emit_event(user_id: int, event: str, payload: dict) -> None:
 
 def create_notification(
     db: Session,
-    user_id: int,
+    user_id: str,
     title: str,
     message: str,
     ntype: str = "info",
-    complaint_id: int | None = None,
+    complaint_id: str | None = None,
 ) -> Notification:
     note = Notification(
         user_id=user_id,

@@ -38,7 +38,7 @@ def get_optional_user(
     payload = decode_access_token(token)
     if not payload or "userId" not in payload:
         return None
-    user = db.get(User, int(payload["userId"]))
+    user = db.get(User, str(payload["userId"]))
     if not user or not user.is_active:
         return None
     return user

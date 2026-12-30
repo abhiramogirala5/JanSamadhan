@@ -53,9 +53,9 @@ def _b64url_decode(encoded: str) -> bytes:
 
 
 def create_access_token(
-    user_id: int,
+    user_id: str,
     role: str,
-    department_id: int | None = None,
+    department_id: str | None = None,
     expires_hours: int | None = None,
 ) -> str:
     ttl_hours = expires_hours if expires_hours is not None else settings.jwt_expires_hours
@@ -97,7 +97,7 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
         exp = payload.get("exp")
         if exp is None or int(exp) < int(time.time()):
             return None
-        if not isinstance(payload.get("userId"), int):
+        if not isinstance(payload.get("userId"), str) or not payload.get("userId"):
             return None
         return payload
     except Exception:

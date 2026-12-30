@@ -48,7 +48,7 @@ def test_jwt_rejects_alg_confusion_and_missing_exp():
     assert decode_access_token(none_tok) is None
 
     # Tampered signature rejected
-    good = create_access_token(1, "citizen")
+    good = create_access_token("00000000-0000-0000-0000-000000000001", "citizen")
     assert decode_access_token(good[:-2] + "xx") is None
     assert decode_access_token(good) is not None
 

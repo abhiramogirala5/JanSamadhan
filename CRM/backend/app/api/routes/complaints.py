@@ -23,8 +23,8 @@ router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
 
 class AssignComplaintRequest(BaseModel):
-    department_id: int | None = None
-    officer_id: int | None = None
+    department_id: str | None = None
+    officer_id: str | None = None
 
 
 class DeleteComplaintRequest(BaseModel):

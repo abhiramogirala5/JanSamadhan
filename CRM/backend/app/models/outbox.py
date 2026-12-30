@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.database.base import Base
+from app.database.base import Base, new_uuid
 
 
 class EnrichmentJob(Base):
@@ -11,9 +11,9 @@ class EnrichmentJob(Base):
 
     __tablename__ = "enrichment_jobs"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    complaint_id: Mapped[int] = mapped_column(
-        ForeignKey("complaints.id", ondelete="CASCADE"), index=True
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)
+    complaint_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("complaints.id", ondelete="CASCADE"), index=True
     )
     job_type: Mapped[str] = mapped_column(
         String(64), default="enrich_complaint", nullable=False

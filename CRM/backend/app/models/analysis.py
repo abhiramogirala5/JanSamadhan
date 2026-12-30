@@ -1,17 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.database.base import Base
+from app.database.base import Base, new_uuid
 
 
 class ComplaintAnalysis(Base):
     __tablename__ = "complaint_analysis"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    complaint_id: Mapped[int] = mapped_column(
-        ForeignKey("complaints.id", ondelete="CASCADE"), index=True
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)
+    complaint_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("complaints.id", ondelete="CASCADE"), index=True
     )
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     model_version: Mapped[str | None] = mapped_column(String(80))
@@ -29,12 +29,12 @@ class ComplaintAnalysis(Base):
 class DuplicateRelationship(Base):
     __tablename__ = "duplicate_relationships"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    canonical_complaint_id: Mapped[int] = mapped_column(
-        ForeignKey("complaints.id", ondelete="CASCADE"), index=True
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_uuid)
+    canonical_complaint_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("complaints.id", ondelete="CASCADE"), index=True
     )
-    candidate_complaint_id: Mapped[int] = mapped_column(
-        ForeignKey("complaints.id", ondelete="CASCADE"), index=True
+    candidate_complaint_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("complaints.id", ondelete="CASCADE"), index=True
     )
     text_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     image_score: Mapped[float | None] = mapped_column(Float)

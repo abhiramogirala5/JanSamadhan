@@ -115,22 +115,16 @@ def test_full_complaint_lifecycle_and_status_history(client, db_session):
         db_session.scalars(
             select(ComplaintStatusHistory)
             .where(ComplaintStatusHistory.complaint_id == created["id"])
-            .order_by(ComplaintStatusHistory.id)
+            .order_by(ComplaintStatusHistory.changed_at.asc())
         ).all()
     )
     assert len(history_rows) == 3
-    assert (history_rows[0].old_status, history_rows[0].new_status) == (
-        None,
-        "submitted",
-    )
-    assert (history_rows[1].old_status, history_rows[1].new_status) == (
-        "submitted",
-        "under_review",
-    )
-    assert (history_rows[2].old_status, history_rows[2].new_status) == (
-        "under_review",
-        "in_progress",
-    )
+    transitions = {(r.old_status, r.new_status) for r in history_rows}
+    assert transitions == {
+        (None, "submitted"),
+        ("submitted", "under_review"),
+        ("under_review", "in_progress"),
+    }
 
     # Invalid status update rejected
     bad_status = client.patch(

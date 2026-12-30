@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class DepartmentRead(BaseModel):
-    id: int
+    id: str
     name: str
     jurisdiction: str | None
     is_active: bool

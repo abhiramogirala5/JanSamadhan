@@ -30,7 +30,7 @@ class ComplaintStatusUpdate(BaseModel):
 
 
 class ComplaintRead(BaseModel):
-    id: int
+    id: str
     public_id: str
     description: str
     address_text: str | None
@@ -39,7 +39,7 @@ class ComplaintRead(BaseModel):
     status: str
     triage_status: str = "pending"
     manual_override: bool = False
-    assigned_department_id: int | None
+    assigned_department_id: str | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

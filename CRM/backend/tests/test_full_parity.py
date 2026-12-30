@@ -138,12 +138,21 @@ def test_auto_assign_escalation_and_duplicates(db_session):
     db_session.add(dept)
     db_session.commit()
 
+    from app.models.social import District, State
+
+    st = State(name="Telangana-Test")
+    db_session.add(st)
+    db_session.flush()
+    dist = District(state_id=st.id, name="Hyderabad-Test")
+    db_session.add(dist)
+    db_session.flush()
+    test_district_id = dist.id
     officer = User(
         full_name="Suresh AE",
         email="suresh@hmwssb.gov.in",
         role="officer",
         department_id=dept.id,
-        district_id=10,
+        district_id=test_district_id,
         is_active=True,
     )
     db_session.add(officer)
@@ -158,7 +167,7 @@ def test_auto_assign_escalation_and_duplicates(db_session):
         latitude=17.4200,
         longitude=78.4100,
         assigned_department_id=dept.id,
-        district_id=10,
+        district_id=test_district_id,
         sla_deadline=datetime.now(timezone.utc) - timedelta(hours=2),
         status="submitted",
     )

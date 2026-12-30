@@ -19,14 +19,14 @@ class CreateOfficerRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     phone: str | None = None
-    department_id: int
+    department_id: str
     employee_id: str | None = None
-    state_id: int | None = None
-    district_id: int | None = None
+    state_id: str | None = None
+    district_id: str | None = None
 
 
 class AssignDeptRequest(BaseModel):
-    department_id: int
+    department_id: str
 
 
 @router.get("/users")
@@ -118,7 +118,7 @@ def create_officer(
 
 @router.put("/users/{user_id}/toggle-status")
 def toggle_user_status(
-    user_id: int,
+    user_id: str,
     _admin: User = Depends(admin_only),
     db: Session = Depends(get_db),
 ):
@@ -133,7 +133,7 @@ def toggle_user_status(
 
 @router.put("/users/{user_id}/department")
 def assign_officer_dept(
-    user_id: int,
+    user_id: str,
     payload: AssignDeptRequest,
     _admin: User = Depends(admin_only),
     db: Session = Depends(get_db),

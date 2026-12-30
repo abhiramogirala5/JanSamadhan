@@ -6,11 +6,17 @@ from app.models.outbox import EnrichmentJob
 from app.models.social import (
     ComplaintComment,
     ComplaintUpvote,
+    Corporation,
     DeptPerformance,
     District,
+    Gamification,
+    GramPanchayat,
+    Mandal,
+    Municipality,
     Notification,
     NotificationPreference,
     State,
+    Taluka,
 )
 from app.models.status_history import ComplaintStatusHistory
 from app.models.user import User
@@ -30,5 +36,11 @@ __all__ = [
     "NotificationPreference",
     "State",
     "District",
+    "Corporation",
+    "Municipality",
+    "Taluka",
+    "Mandal",
+    "GramPanchayat",
+    "Gamification",
     "DeptPerformance",
 ]

@@ -4,7 +4,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.models.social import District, State
+from app.models.social import (
+    Corporation,
+    District,
+    GramPanchayat,
+    Mandal,
+    Municipality,
+    State,
+    Taluka,
+)
 from app.services.geocoding import reverse_geocode
 
 router = APIRouter(prefix="/location", tags=["Location"])
@@ -18,42 +26,102 @@ class ResolveGPSRequest(BaseModel):
 @router.get("/states")
 def get_states(db: Session = Depends(get_db)):
     rows = list(db.scalars(select(State).order_by(State.name)).all())
-    return {"states": [{"id": s.id, "name": s.name} for s in rows]}
+    return {"states": [{"id": s.id, "name": s.name, "code": s.code} for s in rows]}
 
 
 @router.get("/districts/{state_id}")
-def get_districts(state_id: int, db: Session = Depends(get_db)):
+def get_districts(state_id: str, db: Session = Depends(get_db)):
     rows = list(
         db.scalars(
             select(District).where(District.state_id == state_id).order_by(District.name)
         ).all()
     )
-    return {"districts": [{"id": d.id, "state_id": d.state_id, "name": d.name} for d in rows]}
+    return {
+        "districts": [
+            {"id": d.id, "state_id": d.state_id, "name": d.name, "code": d.code} for d in rows
+        ]
+    }
 
 
 @router.get("/corporations/{district_id}")
-def get_corporations(district_id: int):
-    return {"corporations": []}
+def get_corporations(district_id: str, db: Session = Depends(get_db)):
+    rows = list(
+        db.scalars(
+            select(Corporation)
+            .where(Corporation.district_id == district_id)
+            .order_by(Corporation.name)
+        ).all()
+    )
+    return {
+        "corporations": [
+            {"id": r.id, "district_id": r.district_id, "name": r.name, "code": r.code}
+            for r in rows
+        ]
+    }
 
 
 @router.get("/municipalities/{district_id}")
-def get_municipalities(district_id: int):
-    return {"municipalities": []}
+def get_municipalities(district_id: str, db: Session = Depends(get_db)):
+    rows = list(
+        db.scalars(
+            select(Municipality)
+            .where(Municipality.district_id == district_id)
+            .order_by(Municipality.name)
+        ).all()
+    )
+    return {
+        "municipalities": [
+            {"id": r.id, "district_id": r.district_id, "name": r.name, "code": r.code}
+            for r in rows
+        ]
+    }
 
 
 @router.get("/talukas/{district_id}")
-def get_talukas(district_id: int):
-    return {"talukas": []}
+def get_talukas(district_id: str, db: Session = Depends(get_db)):
+    rows = list(
+        db.scalars(
+            select(Taluka).where(Taluka.district_id == district_id).order_by(Taluka.name)
+        ).all()
+    )
+    return {
+        "talukas": [
+            {"id": r.id, "district_id": r.district_id, "name": r.name, "code": r.code}
+            for r in rows
+        ]
+    }
 
 
 @router.get("/mandals/{taluka_id}")
-def get_mandals(taluka_id: int):
-    return {"mandals": []}
+def get_mandals(taluka_id: str, db: Session = Depends(get_db)):
+    rows = list(
+        db.scalars(
+            select(Mandal).where(Mandal.taluka_id == taluka_id).order_by(Mandal.name)
+        ).all()
+    )
+    return {
+        "mandals": [
+            {"id": r.id, "taluka_id": r.taluka_id, "name": r.name, "code": r.code}
+            for r in rows
+        ]
+    }
 
 
 @router.get("/gram-panchayats/{mandal_id}")
-def get_gram_panchayats(mandal_id: int):
-    return {"gram_panchayats": []}
+def get_gram_panchayats(mandal_id: str, db: Session = Depends(get_db)):
+    rows = list(
+        db.scalars(
+            select(GramPanchayat)
+            .where(GramPanchayat.mandal_id == mandal_id)
+            .order_by(GramPanchayat.name)
+        ).all()
+    )
+    return {
+        "gram_panchayats": [
+            {"id": r.id, "mandal_id": r.mandal_id, "name": r.name, "code": r.code}
+            for r in rows
+        ]
+    }
 
 
 @router.post("/resolve-gps")

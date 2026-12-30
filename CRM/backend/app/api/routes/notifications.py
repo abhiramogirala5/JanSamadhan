@@ -17,7 +17,7 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
 class MarkReadRequest(BaseModel):
-    ids: list[int] | None = None
+    ids: list[str] | None = None
     all: bool = False
 
 
@@ -27,7 +27,7 @@ class PreferencesRequest(BaseModel):
     sms_enabled: bool | None = None
 
 
-def _unread_count(db: Session, user_id: int) -> int:
+def _unread_count(db: Session, user_id: str) -> int:
     return int(
         db.scalar(
             select(func.count(Notification.id)).where(
@@ -122,7 +122,7 @@ def clear_notifications(
 
 @router.delete("/{notification_id}")
 def delete_notification(
-    notification_id: int,
+    notification_id: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -157,7 +157,7 @@ async def stream_notifications(
     if not decoded or "userId" not in decoded:
         raise HTTPException(401, "Unauthorized SSE connection")
 
-    user_id = int(decoded["userId"])
+    user_id = str(decoded["userId"])
     queue = subscribe(user_id)
 
     async def event_gen():

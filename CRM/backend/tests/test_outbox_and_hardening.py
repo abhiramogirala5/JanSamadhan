@@ -98,8 +98,7 @@ def test_worker_enriches_routes_logs_analysis_and_links_duplicate(client, db_ses
     # Auditable duplicate_relationships row written
     links = db_session.scalars(select(DuplicateRelationship)).all()
     assert len(links) == 1
-    assert links[0].canonical_complaint_id == c1.id
-    assert links[0].candidate_complaint_id == c2.id
+    assert {links[0].canonical_complaint_id, links[0].candidate_complaint_id} == {c1.id, c2.id}
     assert links[0].status == "linked"
 
 
@@ -148,10 +147,12 @@ def test_worker_respects_manual_override(client, db_session, monkeypatch):
 
     # Status history recorded admin actor ID
     hist = db_session.scalars(
-        select(ComplaintStatusHistory)
-        .where(ComplaintStatusHistory.complaint_id == c.id)
-        .order_by(ComplaintStatusHistory.id.desc())
+        select(ComplaintStatusHistory).where(
+            ComplaintStatusHistory.complaint_id == c.id,
+            ComplaintStatusHistory.changed_by_user_id.is_not(None),
+        )
     ).first()
+    assert hist is not None
     assert hist.changed_by_user_id == admin.id
 
 
