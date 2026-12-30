@@ -1,11 +1,26 @@
+import uuid as _uuid
 from collections.abc import Generator
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
 from app.database.session import SessionLocal
+from app.models.complaint import Complaint
 from app.models.user import User
+
+
+def find_complaint(db: Session, identifier: str) -> Complaint | None:
+    """Look up a complaint by ticket number (`public_id`) or UUID primary key (`id`)."""
+    item = db.scalar(select(Complaint).where(Complaint.public_id == identifier))
+    if item is not None:
+        return item
+    try:
+        _uuid.UUID(identifier)
+        return db.get(Complaint, identifier)
+    except ValueError:
+        return None
 
 
 def get_db() -> Generator[Session, None, None]:

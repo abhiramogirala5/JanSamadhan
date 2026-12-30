@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_roles
+from app.api.deps import find_complaint, get_db, require_roles
 from app.models.analysis import ComplaintAnalysis
 from app.models.complaint import Complaint
 from app.models.user import User
@@ -18,9 +18,7 @@ def save_analysis(
     _actor: User = Depends(require_roles("officer", "admin", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    complaint = db.scalar(
-        select(Complaint).where(Complaint.public_id == public_id)
-    )
+    complaint = find_complaint(db, public_id)
     if complaint is None:
         raise HTTPException(404, "Complaint not found")
 

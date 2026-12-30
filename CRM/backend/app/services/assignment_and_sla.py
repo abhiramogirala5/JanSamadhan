@@ -170,6 +170,8 @@ def find_and_link_duplicates(
 
     complaint.duplicate_score = best["combined_score"]
     canonical_id = best_cand.parent_complaint_id or best_cand.id
+    if canonical_id == complaint.id:
+        return {"is_duplicate": False, "tier": "NONE", "parent_id": None, "combined_score": 0.0}
 
     # Always record an auditable relationship row for POSSIBLE / PROBABLE / HIGH matches
     if best.get("tier") and best["tier"] != "NONE":

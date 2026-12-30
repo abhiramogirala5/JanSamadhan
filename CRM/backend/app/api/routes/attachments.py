@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import find_complaint, get_current_user, get_db
 from app.models.attachment import Attachment
 from app.models.complaint import Complaint
 from app.models.user import User
@@ -18,9 +18,7 @@ async def upload_attachment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    complaint = db.scalar(
-        select(Complaint).where(Complaint.public_id == public_id)
-    )
+    complaint = find_complaint(db, public_id)
     if complaint is None:
         raise HTTPException(404, "Complaint not found")
     if (

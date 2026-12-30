@@ -3,7 +3,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, require_roles
+from app.api.deps import find_complaint, get_current_user, get_db, require_roles
 from app.core.security import hash_password
 from app.models.complaint import Complaint
 from app.models.department import Department
@@ -226,7 +226,7 @@ def admin_delete_complaint(
     _admin: User = Depends(admin_only),
     db: Session = Depends(get_db),
 ):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    item = find_complaint(db, public_id)
     if not item:
         raise HTTPException(404, "Complaint not found")
     db.delete(item)

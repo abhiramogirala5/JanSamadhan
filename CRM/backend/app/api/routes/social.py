@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import find_complaint, get_current_user, get_db
 from app.models.complaint import Complaint
 from app.models.department import Department
 from app.models.social import ComplaintComment, ComplaintUpvote, DeptPerformance
@@ -16,7 +16,18 @@ router = APIRouter(tags=["Social & Leaderboards"])
 
 
 class CommentCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=2000)
+    content: str | None = None
+    text: str | None = None
+
+    @model_validator(mode="after")
+    def require_body(self):
+        body = (self.content or self.text or "").strip()
+        if not body:
+            raise ValueError("Comment text is required")
+        if len(body) > 2000:
+            raise ValueError("Comment must be at most 2000 characters")
+        self.content = body
+        return self
 
 
 @router.post("/complaints/{public_id}/upvote")
@@ -25,7 +36,7 @@ def toggle_upvote(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    complaint = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    complaint = find_complaint(db, public_id)
     if not complaint:
         raise HTTPException(404, "Complaint not found")
 
@@ -56,24 +67,27 @@ def add_comment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    complaint = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    complaint = find_complaint(db, public_id)
     if not complaint:
         raise HTTPException(404, "Complaint not found")
 
     comment = ComplaintComment(
         complaint_id=complaint.id,
         user_id=user.id,
-        content=payload.content.strip(),
+        content=(payload.content or "").strip(),
     )
     db.add(comment)
+    complaint.comment_count = (complaint.comment_count or 0) + 1
     db.commit()
     db.refresh(comment)
     return {
         "comment": {
             "id": comment.id,
-            "complaint_id": public_id,
+            "complaint_id": complaint.id,
             "user_id": user.id,
             "author_name": user.full_name,
+            "users": {"id": user.id, "full_name": user.full_name, "role": user.role},
+            "text": comment.content,
             "content": comment.content,
             "created_at": comment.created_at,
         }

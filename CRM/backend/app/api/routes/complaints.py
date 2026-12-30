@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_optional_user, require_roles
+from app.api.deps import find_complaint, get_current_user, get_db, get_optional_user, require_roles
 from app.core.constants import ALLOWED_STATUSES, ALLOWED_STATUS_TRANSITIONS, CITIZEN_DELETE_REASONS
 from app.models.complaint import Complaint
 from app.models.department import Department
@@ -17,6 +17,12 @@ from app.schemas.complaint import (
     ComplaintRead,
     ComplaintStatusUpdate,
     ComplaintUpdate,
+)
+from app.services.rules import (
+    classify_rules,
+    compute_sla_deadline,
+    generate_template_title,
+    route_department,
 )
 from app.workers.enrichment_worker import enqueue_enrichment_job
 
@@ -33,21 +39,60 @@ class DeleteComplaintRequest(BaseModel):
     note: str | None = None
 
 
-@router.post("", response_model=ComplaintRead, status_code=status.HTTP_201_CREATED)
-def create_complaint(payload: ComplaintCreate, db: Session = Depends(get_db)):
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_complaint(
+    request: Request,
+    payload: ComplaintCreate,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    is_v1 = request.url.path.startswith("/api/v1/")
     if payload.idempotency_key:
         existing = db.scalar(
             select(Complaint).where(Complaint.idempotency_key == payload.idempotency_key)
         )
         if existing is not None:
-            return existing
+            if is_v1:
+                return ComplaintRead.model_validate(existing)
+            card = _serialize_complaint_card(existing)
+            return {**card, "complaint": card, "auto_detection": None}
+
+    rule_res = classify_rules(f"{payload.title or ''} {payload.description}".strip())
+    category = payload.category or rule_res["category"]
+    priority = payload.priority or rule_res["priority"]
+    title = (payload.title or "").strip() or generate_template_title(
+        payload.description, category=category, priority=priority
+    )
+    routing = route_department(category)
+    sla_hours, sla_deadline = compute_sla_deadline(category, priority)
+    dept = db.scalar(select(Department).where(Department.code == routing["department_code"]))
 
     complaint = Complaint(
         public_id=f"JAN-{uuid4().hex[:10].upper()}",
+        user_id=user.id if user else None,
+        title=title[:240],
         description=payload.description,
-        address_text=payload.address_text,
+        audio_transcript=payload.audio_transcript,
+        category=category,
+        priority=priority,
+        address_text=payload.address_text or payload.address,
+        landmark=payload.landmark,
+        pincode=payload.pincode,
         latitude=payload.latitude,
         longitude=payload.longitude,
+        state_id=payload.state_id or None,
+        district_id=payload.district_id or None,
+        corporation_id=payload.corporation_id or None,
+        municipality_id=payload.municipality_id or None,
+        taluka_id=payload.taluka_id or None,
+        mandal_id=payload.mandal_id or None,
+        gram_panchayat_id=payload.gram_panchayat_id or None,
+        images=payload.images,
+        is_anonymous=payload.is_anonymous,
+        is_public=payload.is_public,
+        assigned_department_id=dept.id if dept else None,
+        sla_hours_allotted=sla_hours,
+        sla_deadline=sla_deadline,
         idempotency_key=payload.idempotency_key,
         status="submitted",
         triage_status="pending",
@@ -59,13 +104,29 @@ def create_complaint(payload: ComplaintCreate, db: Session = Depends(get_db)):
             complaint_id=complaint.id,
             old_status=None,
             new_status="submitted",
+            changed_by_user_id=user.id if user else None,
             note="Complaint submitted",
         )
     )
     enqueue_enrichment_job(db, complaint.id)
     db.commit()
     db.refresh(complaint)
-    return complaint
+
+    if is_v1:
+        return ComplaintRead.model_validate(complaint)
+
+    card = _serialize_complaint_card(complaint)
+    return {
+        **card,
+        "complaint": card,
+        "auto_detection": {
+            "category": category,
+            "priority": priority,
+            "department": routing["department_name"],
+            "department_code": routing["department_code"],
+            "slaHours": sla_hours,
+        },
+    }
 
 
 def _serialize_complaint_card(c: Complaint) -> dict:
@@ -260,12 +321,74 @@ def get_dashboard_stats(
     }
 
 
-@router.get("/{public_id}", response_model=ComplaintRead)
-def get_complaint(public_id: str, db: Session = Depends(get_db)):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+@router.get("/{public_id}")
+def get_complaint(public_id: str, request: Request, db: Session = Depends(get_db)):
+    item = find_complaint(db, public_id)
     if item is None:
         raise HTTPException(404, "Complaint not found")
-    return item
+    if request.url.path.startswith("/api/v1/"):
+        return ComplaintRead.model_validate(item)
+
+    from app.models.social import ComplaintComment
+
+    dept = db.get(Department, item.assigned_department_id) if item.assigned_department_id else None
+    citizen = db.get(User, item.user_id) if item.user_id else None
+    card = _serialize_complaint_card(item)
+    card["departments"] = (
+        {"id": dept.id, "name": dept.name, "code": dept.code} if dept else None
+    )
+    card["users"] = (
+        {"id": citizen.id, "full_name": citizen.full_name} if citizen else None
+    )
+    timeline_rows = list(
+        db.scalars(
+            select(ComplaintStatusHistory)
+            .where(ComplaintStatusHistory.complaint_id == item.id)
+            .order_by(ComplaintStatusHistory.changed_at.asc())
+        ).all()
+    )
+    comment_rows = list(
+        db.scalars(
+            select(ComplaintComment)
+            .where(ComplaintComment.complaint_id == item.id)
+            .order_by(ComplaintComment.created_at.asc())
+        ).all()
+    )
+    return {
+        **card,
+        "complaint": card,
+        "timeline": [
+            {
+                "id": t.id,
+                "action": t.action or "status_change",
+                "old_value": t.old_status,
+                "new_value": t.new_status,
+                "notes": t.note,
+                "actor_role": t.actor_role,
+                "created_at": t.changed_at,
+            }
+            for t in timeline_rows
+        ],
+        "comments": [
+            {
+                "id": cm.id,
+                "text": cm.content,
+                "content": cm.content,
+                "user_id": cm.user_id,
+                "author_name": (cu.full_name if (cu := db.get(User, cm.user_id)) else "Citizen")
+                if cm.user_id
+                else "Citizen",
+                "users": (
+                    {"id": cu.id, "full_name": cu.full_name, "role": cu.role}
+                    if cm.user_id and (cu := db.get(User, cm.user_id))
+                    else None
+                ),
+                "created_at": cm.created_at,
+            }
+            for cm in comment_rows
+        ],
+        "linkedComplaints": [],
+    }
 
 
 @router.patch("/{public_id}", response_model=ComplaintRead)
@@ -275,7 +398,7 @@ def update_complaint(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    item = find_complaint(db, public_id)
     if item is None:
         raise HTTPException(404, "Complaint not found")
     if user.role not in {"admin", "super_admin"} and item.user_id != user.id:
@@ -295,7 +418,7 @@ def change_status(
     actor: User = Depends(require_roles("officer", "admin", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    item = find_complaint(db, public_id)
     if item is None:
         raise HTTPException(404, "Complaint not found")
 
@@ -335,7 +458,7 @@ def assign_complaint(
     admin: User = Depends(require_roles("admin", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    item = find_complaint(db, public_id)
     if item is None:
         raise HTTPException(404, "Complaint not found")
     if payload.department_id is not None:
@@ -371,7 +494,7 @@ def delete_complaint_by_citizen(
     user: User = Depends(require_roles("citizen")),
     db: Session = Depends(get_db),
 ):
-    item = db.scalar(select(Complaint).where(Complaint.public_id == public_id))
+    item = find_complaint(db, public_id)
     if item is None:
         raise HTTPException(404, "Complaint not found")
     if item.user_id != user.id:

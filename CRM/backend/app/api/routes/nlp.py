@@ -5,7 +5,12 @@ from app.core.constants import PRIORITY_ORDER
 from app.services.fusion import fuse_classification
 from app.services.gemini_validator import is_gemini_enabled, validate_complaint_text
 from app.services.ml_gateway import call_text_classify
-from app.services.rules import classify_rules, generate_template_title
+from app.services.rules import (
+    classify_rules,
+    compute_sla_deadline,
+    generate_template_title,
+    route_department,
+)
 
 router = APIRouter(prefix="/nlp", tags=["NLP & Triage Preview"])
 
@@ -52,8 +57,15 @@ def preview_classification(payload: NlpPreviewRequest):
             if g_data.get("title"):
                 suggested_title = g_data["title"]
 
+    routing = route_department(fused["category"])
+    sla_hours, _sla_deadline = compute_sla_deadline(fused["category"], fused["priority"])
+
     return {
         **fused,
+        "department": routing["department_name"],
+        "department_code": routing["department_code"],
+        "slaHours": sla_hours,
+        "sla_hours": sla_hours,
         "rule_prediction": rule_result,
         "text_prediction": p3_result,
         "gemini_validation": gemini_result,
