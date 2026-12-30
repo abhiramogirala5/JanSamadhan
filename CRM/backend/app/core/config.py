@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # Optional Gemini demo fallback (DISABLED by default — keep zero-LLM mode as backup/final)
     enable_gemini_fallback: bool = False
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 8.0
 
     model_config = SettingsConfigDict(
